@@ -119,6 +119,10 @@ class R3BPreTrackS494 : public FairTask
     {
         fCuts = cuts;
     }
+    inline void SetFibCorrelations(Bool_t fibcuts)
+    {
+        fibCorrel = fibcuts;
+    }
 
     inline void SetGraphicalCuts(Bool_t graphCuts)
     {
@@ -223,6 +227,7 @@ class R3BPreTrackS494 : public FairTask
 	Bool_t fGraphCuts;
 	Bool_t fSimu;
 	Bool_t fidealData;
+	Bool_t fibCorrel;
 	Int_t fB;
 	Bool_t tracker = true;
 	Double_t fX1min, fX1max, fX2min, fX2max;
@@ -244,6 +249,12 @@ class R3BPreTrackS494 : public FairTask
 	TCutG *cut_qfi31_qfi33_z2;
 	TCutG *cut_qfi31_qfi33_z6;
 	TCutG *cut_qtofi_bar14;	
+	
+	// SET THE OPTIONS ***************
+    Bool_t debug_tofd = false;
+    Bool_t debug_fib = false;
+    Bool_t debug_fibcut = false;
+    Bool_t debug_write = false;
 	
     unsigned long long time_start = 0, time = 0;
     unsigned long long ic_start = 0, see_start = 0, tofdor_start = 0;
@@ -323,7 +334,7 @@ class R3BPreTrackS494 : public FairTask
     Int_t Nevent_zerofi3133_corel = 0;
     Int_t Nevent_notzerofi3133_corel = 0;
     Int_t Nevent_goodQtofd = 0, Nevent_goodQ = 0, Nevent_zerofi3x_corel =0,Neventafterfibcor=0;
-    Int_t Nhits_before_fibcor = 0, Nhits_after_fibcor = 0;
+    Int_t Nhits_before_fibcor = 0, Nhits_after_fibcor = 0, Nhits_before_fibcor_cut = 0;
 
     UInt_t num_spills = 0;
 

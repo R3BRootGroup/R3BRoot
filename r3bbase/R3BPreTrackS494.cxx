@@ -109,6 +109,7 @@ R3BPreTrackS494::R3BPreTrackS494(const char* name, Int_t iVerbose)
     , fTpat1(-1)
     , fTpat2(-1)
     , fCuts(0)
+    , fibCorrel(0)
     , fGraphCuts(0)
     , fPairs(0)
     , fB(-1250)
@@ -248,6 +249,7 @@ InitStatus R3BPreTrackS494::Init()
 
         if (fFi31Fi33Cut)
         {
+            cout<<"Reading fFi31Fi33Cut "<<fFi31Fi33Cut<<endl;
             TFile* f31_33 = TFile::Open(fFi31Fi33Cut, "read");
             // cut_qfi31 = dynamic_cast<TCutG*>(f31_33->Get("ToT_fib31"));
             // cut_qfi33 = dynamic_cast<TCutG*>(f31_33->Get("ToT_fib33"));
@@ -263,6 +265,7 @@ InitStatus R3BPreTrackS494::Init()
 
         if (fFi30Fi32Cut)
         {
+            cout<<"Reading fFi30Fi32Cut"<<fFi30Fi32Cut<<endl;
             TFile* f30_32 = TFile::Open(fFi30Fi32Cut, "read");
             // cut_qfi30 = dynamic_cast<TCutG*>(f30_32->Get("ToT_fib30"));
             // cut_qfi32 = dynamic_cast<TCutG*>(f30_32->Get("ToT_fib32"));
@@ -1579,29 +1582,20 @@ void R3BPreTrackS494::Exec(Option_t* option)
     Int_t det1 = 0;
     Int_t det2 = 0;
 
-    // SET THE OPTIONS ***************
-    Bool_t debug_tofd = false;
-    Bool_t debug_fib = false;
-    Bool_t debug_fibcut = false;
-    Bool_t debug_write = false;
-
-    Bool_t fibCuts = true;
-
-    // only consider fiber with maximum energy deposit, only for sweep runs with beam
+     // only consider fiber with maximum energy deposit, only for sweep runs with beam
     Bool_t maxWerte = false;
     if (!fPairs)
     {
         maxWerte = true;
-        fibCuts = false;
     }
-    // if fibCuts true, dx1 (Fib3xvs3x), dx2(Fib3xvs2x), dx3(Fib31/33vsTofd), dx4(Fi23avsFi30/31) used for cuts in xfib
+    // if fibCorrel true, dx1 (Fib3xvs3x), dx2(Fib3xvs2x), dx3(Fib31/33vsTofd), dx4(Fi23avsFi30/31) used for cuts in xfib
     // correlations
 
     // original & v7-v9:
-    Double_t dx1 = 2;    // cm
+    Double_t dx1 = 2.;    // cm
     Double_t dx2 = 5.;   // cm
     Double_t dx3 = 10.;  // cm
-    Double_t dx4 = 0.7;  // cm
+    Double_t dx4 = 0.7*2.;  // cm
     Double_t dtft = 11.; // ns
     /*
     // for v2-v6:
@@ -1678,6 +1672,9 @@ void R3BPreTrackS494::Exec(Option_t* option)
     Double_t y_12C = 0.;
     Double_t z_12C = 0.;
 
+    if (debug_tofd)
+        cout << "*** NEW EVENT *** " << fNEvents << endl;
+        
     auto detHit23aa = fHitItems.at(DET_FI23A);
     Int_t nHits23aa = detHit23aa->GetEntriesFast();
     if (!fSimu && !fPairs && nHits23aa > 0)
@@ -1696,9 +1693,11 @@ void R3BPreTrackS494::Exec(Option_t* option)
     //   cout<<"*** Entering analysis ***"<<endl;
 
     // **********************************
-    if (nHits23aa > 100 || nHits23bb > 100 || nHits23aa < 1 || nHits23bb < 1)
+    if (nHits23aa > 100 || nHits23bb > 100 || nHits23aa < 1 || nHits23bb < 1){
+		if (debug_tofd)
+        cout <<"Wrong nHits in fib23a/b at the start: "<<nHits23aa<<" / "<<nHits23bb<<endl;
         return;
-
+	}
     auto detTofd = fHitItems.at(DET_TOFD);
     Int_t nHits = detTofd->GetEntriesFast();
     if (nHits > 0)
@@ -1707,8 +1706,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
         counterTofd++;
         if (debug_tofd)
         {
-            cout << "********************************" << endl;
-            cout << "ToFD hits: " << nHits << endl;
+            cout << "ToFD nHits: " << nHits << endl;
         }
     }
 
@@ -1777,8 +1775,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
     Int_t icountplane3bar14 = 0;
     // loop over ToFD
 
-    if (debug_tofd)
-        cout << "*** NEW EVENT *** " << fNEvents << endl;
+
     for (Int_t ihit = 0; ihit < nHits; ihit++)
     {
 
@@ -1787,17 +1784,16 @@ void R3BPreTrackS494::Exec(Option_t* option)
 
         if (IS_NAN(hitTofd->GetTime()))
             continue;
-        /*
-                if (debug_tofd)
-                {
-                    cout << "Hit " << ihit << " of " << nHits << " charge " << hitTofd->GetEloss() << " time "
-                         << hitTofd->GetTime() << endl;
-                }
-        */
-
+        
+		
         Int_t iplane = hitTofd->GetDetId();
-        Int_t ibar = hitTofd->GetBarId();
-
+        Int_t ibar = hitTofd->GetBarId();if (debug_tofd)
+		{
+			cout << "Tofd Hit " << ihit << " of " << nHits << " charge " << hitTofd->GetEloss() << " time "
+				 << hitTofd->GetTime() <<", x: "<<hitTofd->GetX()<<", y: "<<hitTofd->GetY()<<
+				 ", plane: "<<iplane<<", bar: "<<ibar<< endl;
+		}
+        
         //  if (iplane == 2 && ibar == 24)
         //    continue;
 
@@ -1876,7 +1872,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
         randy = (std::rand() / (float)RAND_MAX) * 2.8 - 1.4;
         // randx = (std::rand() / (float)RAND_MAX) - 0.5;
 
-        fh_xy_tofd->Fill(xxx + 0. * randx, yyy);
+        fh_xy_tofd->Fill(xxx, yyy);
 
         // first looking for the right charge
         if (1 == 1) // fB == -1250 || fB == -1710)
@@ -1924,7 +1920,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
             // tof rechts
             if (id2 == 1)
             {
-                if (maxWerte || !fibCuts)
+                if (maxWerte || !fibCorrel)
                 {
                     det2 = tofd1rc;
                 }
@@ -1935,7 +1931,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
             }
             else if (id2 == 2)
             {
-                if (maxWerte || !fibCuts)
+                if (maxWerte || !fibCorrel)
                 {
                     det2 = tofd2rc;
                 }
@@ -1946,7 +1942,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
             }
             else if (id2 == 3)
             {
-                if (maxWerte || !fibCuts)
+                if (maxWerte || !fibCorrel)
                 {
                     det2 = tofd3rc;
                 }
@@ -1961,7 +1957,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
             // tof links
             if (id2 == 1)
             {
-                if (maxWerte || !fibCuts)
+                if (maxWerte || !fibCorrel)
                 {
                     det2 = tofd1lc;
                 }
@@ -1972,7 +1968,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
             }
             else if (id2 == 2)
             {
-                if (maxWerte || !fibCuts)
+                if (maxWerte || !fibCorrel)
                 {
                     det2 = tofd2lc;
                 }
@@ -1983,7 +1979,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
             }
             else if (id2 == 3)
             {
-                if (maxWerte || !fibCuts)
+                if (maxWerte || !fibCorrel)
                 {
                     det2 = tofd3lc;
                 }
@@ -2032,7 +2028,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
 
             if (debug_tofd)
             {
-                cout << "registered"
+                cout << "registered hit:"<<ihit
                      << " x: " << x2[det2] * 100 << " y: " << y2[det2] * 100 << " q: " << q2[det2] << " t: " << t2[det2]
                      << " ID " << id2 << ", Det: " << det2 << endl;
             }
@@ -2045,6 +2041,11 @@ void R3BPreTrackS494::Exec(Option_t* option)
             qdet[countdet] = (int)(q2[det2] + 0.5); // q for tracker must be integer
             cTofddet[countdet] = false;
             countdet++;
+            
+            if(debug_tofd)
+            {
+                cout<<"Countdet: "<<countdet<<endl;
+			}
 
             if (countdet > 500)
                 cout << "WARNING!! countdet > 500 det2" << endl;
@@ -2076,10 +2077,18 @@ void R3BPreTrackS494::Exec(Option_t* option)
             q2[det2] = 0.;
             t2[det2] = -1000.;
         }
-
+		
         for (Int_t ic = 0; ic < countdet; ic++)
         {
-            if (abs(qdet[ic] - 2.) < 0.5)
+            
+            if (debug_tofd)
+			{
+					cout << "In the loop ic / countdet / xdet / ydet / qdet / detector "
+						 << ic <<" / "<< countdet <<" / "<< xdet[ic]<<" / "<< ydet[ic] <<
+						 " / "<<qdet[ic]<<" / "<<detector[ic]<< endl;
+			 }
+            
+            if (qdet[ic] > 1.75 && qdet[ic] < 2.4)
             {
                 alpha = true;
                 x_4He = xdet[ic];
@@ -2087,7 +2096,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                 z_4He = zdet[ic];
                 detHe = detector[ic];
             }
-            if (abs(qdet[ic] - 6.) < 0.5)
+            if (qdet[ic] > 5.5 && qdet[ic] < 6.5)
             {
                 carbon = true;
                 x_12C = xdet[ic];
@@ -2157,6 +2166,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
         if (fPairs && !(alpha && carbon))
         {
             Nevent_singles++;
+            if (debug_tofd) cout<<"Pair not found! "<<endl;
             continue;
         }
         alpha = false;
@@ -2250,16 +2260,16 @@ void R3BPreTrackS494::Exec(Option_t* option)
             hits33bc++;
 
             // Cuts on Fi33
-            if (fCuts && (t1[det] < -60 || t1[det] > 60) && fPairs)
+            if (fCuts && (t1[det] < -60. || t1[det] > 60.) && fPairs)
                 continue;
             if (fCuts && (x1[det] < -0.3 || x1[det] > 0.3) && fPairs)
                 continue;
             //  if (fCuts && (y1[det] < -0.3 || y1[det] > 0.3) && fPairs)
             //    continue;
 
-            if (fCuts && (t1[det] < -15 || t1[det] > 15) && !fSimu && !fPairs)
+            if (fCuts && (t1[det] < -15. || t1[det] > 15.) && !fSimu && !fPairs)
                 continue;
-            if (fCuts && (tof < 30 || tof > 80) && !fSimu && !fPairs)
+            if (fCuts && (tof < 30. || tof > 80.) && !fSimu && !fPairs)
                 continue;
             if (fCuts && (x1[det] * 100. < fX2min || x1[det] * 100. > fX2max) && !fPairs)
                 continue;
@@ -2291,7 +2301,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                 continue;
 
             // Fill histograms
-            if (!fibCuts && !maxWerte)
+            if (!fibCorrel && !maxWerte)
             {
                 fh_Fib_ToF_ac[det]->Fill(x1[det] * 100., tof);
                 fh_xy_Fib_ac[det]->Fill(x1[det] * 100., y1[det] * 100.);
@@ -2424,7 +2434,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
             }
 
             // Fill histograms
-            if (!fibCuts && !maxWerte)
+            if (!fibCorrel && !maxWerte)
             {
                 fh_Fib_ToF_ac[det]->Fill(x1[det] * 100., tof);
                 fh_xy_Fib_ac[det]->Fill(x1[det] * 100., y1[det] * 100.);
@@ -2556,7 +2566,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
             }
 
             // Fill histograms
-            if (!fibCuts && !maxWerte)
+            if (!fibCorrel && !maxWerte)
             {
                 fh_Fib_ToF_ac[det]->Fill(x1[det] * 100., tof);
                 fh_xy_Fib_ac[det]->Fill(x1[det] * 100., y1[det] * 100.);
@@ -2687,7 +2697,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
             }
 
             // Fill histograms
-            if (!fibCuts && !maxWerte)
+            if (!fibCorrel && !maxWerte)
             {
                 fh_Fib_ToF_ac[det]->Fill(x1[det] * 100., tof);
                 fh_xy_Fib_ac[det]->Fill(x1[det] * 100., y1[det] * 100.);
@@ -2843,7 +2853,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                 continue;
 
             // Fill histograms
-            if (!fibCuts && !maxWerte)
+            if (!fibCorrel && !maxWerte)
             {
                 fh_Fib_ToF_ac[det]->Fill(x1[det] * 100., tof);
                 fh_xy_Fib_ac[det]->Fill(x1[det] * 100., y1[det] * 100.);
@@ -2996,7 +3006,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                 continue;
 
             // Fill histograms
-            if (!fibCuts && !maxWerte && mult23b > 0)
+            if (!fibCorrel && !maxWerte && mult23b > 0)
             {
                 fh_Fib_ToF_ac[det]->Fill(x1[det] * 100., tof);
                 fh_xy_Fib_ac[det]->Fill(x1[det] * 100., y1[det] * 100.);
@@ -3154,20 +3164,22 @@ void R3BPreTrackS494::Exec(Option_t* option)
         Nhits_before_fibcor =
             Nhits_before_fibcor + mult23a + mult23b + mult30 + mult32 + mult31 + mult33 + i1rc + i1lc + i2rc + i2lc;
 
+		if ((mult30 + mult32) != 1 && (mult31 + mult33) != 1 && mult23a < max && mult23b < max &&
+            mult30 < max && mult32 < max && mult31 < max && mult33 < max && mult23a > 1 && mult23b > 1)
+            Nhits_before_fibcor_cut =
+            Nhits_before_fibcor_cut + mult23a + mult23b + mult30 + mult32 + mult31 + mult33 + i1rc + i1lc + i2rc + i2lc;
+
         // FIBCORREL
-        if (fibCuts && (mult30 + mult32) != 1 && (mult31 + mult33) != 1 && mult23a < max && mult23b < max &&
-            mult30 < max && mult32 < max && mult31 < max && mult33 < max)
-        //        if (fibCuts  && (mult30 + mult32) != 1 && mult23a > 0 && mult23b > 0 &&
-        //            (mult31 + mult33) != 1 )
-        //        if(fibCuts)
+        if (fibCorrel && (mult30 + mult32) != 1 && (mult31 + mult33) != 1 && mult23a < max && mult23b < max &&
+            mult30 < max && mult32 < max && mult31 < max && mult33 < max && mult23a > 1 && mult23b > 1)
         {
 
             if (debug_fibcut)
-                cout << "Entering fibcuts with multip fi23a/fi23b/fi30/fi31/fi32/fi33/tofd1r/tofd1l/tofd2r/tofd2l: "
+                cout << "Entering fibCorrel with multip fi23a/fi23b/fi30/fi31/fi32/fi33/tofd1r/tofd1l/tofd2r/tofd2l: "
                      << mult23a << ", " << mult23b << ", " << mult30 << ", " << mult31 << ", " << mult32 << ", "
                      << mult33 << ", " << i1rc << ", " << i1lc << ", " << i2rc << ", " << i2lc << endl;
             if (debug_fibcut)
-                cout << "**** FibCuts ON THE RIGHT SIDE *****" << endl;
+                cout << "**** fibCorrel ON THE RIGHT SIDE *****" << endl;
 
             Double_t offset_corr = 0.;
             if (abs(fB) == 2310. || abs(fB) == 2160. || abs(fB) == 1110)
@@ -3190,7 +3202,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                     qdet[countdet] = (int)(qTofd1rs[i1] + 0.5); // q for tracker must be integer
 
                     if (debug_fibcut)
-                        cout << "Tofd1r saved in fibcuts x/y/Q: " << xdet[countdet] * 100 << "; "
+                        cout << "Tofd1r saved in fibCorrel x/y/Q: " << xdet[countdet] * 100 << "; "
                              << ydet[countdet] * 100 << "; " << qdet[countdet] << endl;
 
                     // fh_xy_tofd_ac->Fill(x1[tofd1r] * 100., y1[tofd1r] * 100.);
@@ -3234,7 +3246,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                     fh_Fib_Time_ac[fi31]->Fill(xFi31[i] * 100., timeFi31[i]);
                     fh_xy_Fib_ac[fi31]->Fill(xFi31[i] * 100., yFi31[i] * 100.);
                     fh_ToT_Fib_ac[fi31]->Fill(xFi31[i] * 100., qFi31[i]);
-                    fh_Fibs_vs_Tofd_ac[fi31]->Fill(xTofd1rs[i1] * 100. + randx, xFi31[i] * 100.);
+                    fh_Fibs_vs_Tofd_ac[fi31]->Fill(xTofd1rs[i1] * 100., xFi31[i] * 100.);
                     fh_Fib_ToF_ac[fi31]->Fill(xFi31[i] * 100., tTofd1rs[i1] - timeFi31[i]);
                     fh_Fib_ToF_vs_Qtofd[fi31]->Fill(qFi31[i], tTofd1rs[i1] - timeFi31[i]);
                     fh_qtofd_vs_qFib_ac[fi31]->Fill(qFi31[i], qTofd1rs[i1]);
@@ -3268,7 +3280,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                             fh_Fib_Time_ac[fi33]->Fill(xFi33[j] * 100., timeFi33[j]);
                             fh_xy_Fib_ac[fi33]->Fill(xFi33[j] * 100., yFi33[j] * 100.);
                             fh_ToT_Fib_ac[fi33]->Fill(xFi33[j] * 100., qFi33[j]);
-                            fh_Fibs_vs_Tofd_ac[fi33]->Fill(xTofd1rs[i1] * 100. + randx, xFi33[j] * 100.);
+                            fh_Fibs_vs_Tofd_ac[fi33]->Fill(xTofd1rs[i1] * 100., xFi33[j] * 100.);
                             fh_Fib_ToF_ac[fi33]->Fill(xFi33[j] * 100., tTofd1rs[i1] - timeFi33[j]);
                             fh_qtofd_vs_qFib_ac[fi33]->Fill(qFi33[j], qTofd1rs[i1]);
                             fh_Fib33_vs_Fib31_tot->Fill(qFi33[j], qFi31[i]);
@@ -3283,14 +3295,14 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                 cout << "cond1" << endl;
 
                             qtemp = -10;
-                            if (!maxWerte &&
-                                (fSimu || (!fSimu && ((cut_qfi31_qfi33_z2->IsInside(qFi33[j], qFi31[i])) ||
-                                                      (cut_qfi31_qfi33_z6->IsInside(qFi33[j], qFi31[i]))))))
+                            if (!maxWerte )
+                            //   && ((cut_qfi31_qfi33_z2->IsInside(qFi33[j], qFi31[i])) ||
+                              //                        (cut_qfi31_qfi33_z6->IsInside(qFi33[j], qFi31[i]))))
                             {
                                 if (!fFi31[i])
                                 {
-                                    qtemp = qFi31[i];
-                                    if (fGraphCuts && !fSimu)
+                                    //qtemp = qFi31[i];
+                                    if (fGraphCuts ) 
                                     {
                                         /*  if (cut_qfi31->IsInside(qFi33[j], qFi31[i]) && qFi31[i] < 13.)
                                               qtemp = 6.;
@@ -3312,15 +3324,16 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi31[i];
                                     ydet[countdet] = yFi31[i];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qtemp; // qFi31[i];
+                                    qdet[countdet] = qTofd1rs[i1];//qtemp; // qFi31[i];
                                     tdet[countdet] = tTofd1rs[i1] - timeFi31[i];
+                                    cout<<"Check charge: "<<qtemp<<", "<<qdet[countdet]<<" "<<qTofd1rs[i1]<<endl;
                                     countdet++;
                                     fFi31[i] = true;
                                 }
                                 if (!fFi33[j])
                                 {
-                                    qtemp = qFi33[j];
-                                    if (fGraphCuts && !fSimu)
+                                   // qtemp = qFi33[j];
+                                    if (fGraphCuts ) //&& !fSimu)
                                     {
                                         /*  if (cut_qfi33->IsInside(qFi33[j], qFi31[i]) && qFi33[j] < 13.)
                                               qtemp = 6.;
@@ -3341,7 +3354,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi33[j];
                                     ydet[countdet] = yFi33[j];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qtemp; // qFi33[j];
+                                    qdet[countdet] = qTofd1rs[i1];//qtemp; // qFi33[j];
                                     tdet[countdet] = tTofd1rs[i1] - timeFi33[j];
                                     countdet++;
                                     fFi33[j] = true;
@@ -3403,7 +3416,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi23a[j];
                                     ydet[countdet] = yFi23a[j];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qFi23a[j];
+                                    qdet[countdet] = qTofd1rs[i1];//qFi23a[j];
                                     tdet[countdet] = tTofd1rs[i1] - timeFi23a[j];
                                     countdet++;
 
@@ -3411,7 +3424,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi23a[j];
                                     ydet[countdet] = yFi23a[j];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qFi23a[j];
+                                    qdet[countdet] = qTofd1rs[i1];//qFi23a[j];
                                     tdet[countdet] = tTofd1rs[i1] - timeFi23a[j];
                                     countdet++;
 
@@ -3481,7 +3494,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi23b[j];
                                     ydet[countdet] = yFi23b[j];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qFi23b[j];
+                                    qdet[countdet] = qTofd1rs[i1];//qFi23b[j];
                                     tdet[countdet] = tTofd1rs[i1] - timeFi23b[j];
                                     countdet++;
                                     fFi23b[j] = true;
@@ -3508,7 +3521,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                     qdet[countdet] = (int)(qTofd2rs[i1] + 0.5); // q for tracker must be integer
 
                     if (debug_fibcut)
-                        cout << "Tofd2r saved in fibcuts: " << xdet[countdet] * 100 << "; " << ydet[countdet] * 100
+                        cout << "Tofd2r saved in fibCorrel: " << xdet[countdet] * 100 << "; " << ydet[countdet] * 100
                              << "; " << qdet[countdet] << endl;
 
                     // fh_xy_tofd_ac->Fill(x1[tofd1r] * 100., y1[tofd1r] * 100.);
@@ -3552,7 +3565,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                     fh_Fib_Time_ac[fi31]->Fill(xFi31[i] * 100., timeFi31[i]);
                     fh_xy_Fib_ac[fi31]->Fill(xFi31[i] * 100., yFi31[i] * 100.);
                     fh_ToT_Fib_ac[fi31]->Fill(xFi31[i] * 100., qFi31[i]);
-                    fh_Fibs_vs_Tofd_ac[fi31]->Fill(xTofd2rs[i1] * 100. + randx, xFi31[i] * 100.);
+                    fh_Fibs_vs_Tofd_ac[fi31]->Fill(xTofd2rs[i1] * 100., xFi31[i] * 100.);
                     fh_Fib_ToF_ac[fi31]->Fill(xFi31[i] * 100., tTofd2rs[i1] - timeFi31[i]);
                     fh_qtofd_vs_qFib_ac[fi31]->Fill(qFi31[i], qTofd2rs[i1]);
                     fh_Fib_ToF_vs_Qtofd[fi31]->Fill(qFi31[i], tTofd2rs[i1] - timeFi31[i]);
@@ -3592,7 +3605,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                             fh_Fib_Time_ac[fi33]->Fill(xFi33[j] * 100., timeFi33[j]);
                             fh_xy_Fib_ac[fi33]->Fill(xFi33[j] * 100., yFi33[j] * 100.);
                             fh_ToT_Fib_ac[fi33]->Fill(xFi33[j] * 100., qFi33[j]);
-                            fh_Fibs_vs_Tofd_ac[fi33]->Fill(xTofd2rs[i1] * 100. + randx, xFi33[j] * 100.);
+                            fh_Fibs_vs_Tofd_ac[fi33]->Fill(xTofd2rs[i1] * 100., xFi33[j] * 100.);
                             fh_Fib_ToF_ac[fi33]->Fill(xFi33[j] * 100., tTofd2rs[i1] - timeFi33[j]);
                             fh_qtofd_vs_qFib_ac[fi33]->Fill(qFi33[j], qTofd2rs[i1]);
                             fh_Fib33_vs_Fib31_tot->Fill(qFi33[j], qFi31[i]);
@@ -3607,14 +3620,14 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                 cout << "cond1" << endl;
 
                             qtemp = -10.;
-                            if (!maxWerte &&
-                                (fSimu || (!fSimu && (((cut_qfi31_qfi33_z2->IsInside(qFi33[j], qFi31[i])) ||
-                                                       (cut_qfi31_qfi33_z6->IsInside(qFi33[j], qFi31[i])))))))
+                            if (!maxWerte )
+                             //  && ((cut_qfi31_qfi33_z2->IsInside(qFi33[j], qFi31[i])) ||
+                               //                        (cut_qfi31_qfi33_z6->IsInside(qFi33[j], qFi31[i]))))
                             {
                                 if (!fFi31[i])
                                 {
-                                    qtemp = qFi31[i];
-                                    if (fGraphCuts && !fSimu)
+                                    //qtemp = qFi31[i];
+                                    if (fGraphCuts ) 
                                     {
                                         /*if (cut_qfi31->IsInside(qFi33[j], qFi31[i]) && qFi31[i] < 13.)
                                             qtemp = 6.;
@@ -3635,15 +3648,15 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi31[i];
                                     ydet[countdet] = yFi31[i];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qtemp; // qFi31[i];
+                                    qdet[countdet] = qTofd2rs[i1];//qtemp; // qFi31[i];
                                     tdet[countdet] = tTofd2rs[i1] - timeFi31[i];
                                     countdet++;
                                     fFi31[i] = true;
                                 }
                                 if (!fFi33[j])
                                 {
-                                    qtemp = qFi33[j];
-                                    if (fGraphCuts && !fSimu)
+                                   // qtemp = qFi33[j];
+                                    if (fGraphCuts ) 
                                     {
                                         /* if (cut_qfi33->IsInside(qFi33[j], qFi31[i]) && qFi33[j] < 13.)
                                              qtemp = 6.;
@@ -3664,7 +3677,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi33[j];
                                     ydet[countdet] = yFi33[j];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qtemp; // qFi33[j];
+                                    qdet[countdet] = qTofd2rs[i1];//qtemp; // qFi33[j];
                                     tdet[countdet] = tTofd2rs[i1] - timeFi33[j];
                                     countdet++;
                                     fFi33[j] = true;
@@ -3725,7 +3738,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi23a[j];
                                     ydet[countdet] = yFi23a[j];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qFi23a[j];
+                                    qdet[countdet] = qTofd2rs[i1];//qFi23a[j];
                                     tdet[countdet] = tTofd2rs[i1] - timeFi23a[j];
                                     countdet++;
 
@@ -3733,7 +3746,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi23a[j];
                                     ydet[countdet] = yFi23a[j];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qFi23a[j];
+                                    qdet[countdet] = qTofd2rs[i1];//qFi23a[j];
                                     tdet[countdet] = tTofd2rs[i1] - timeFi23a[j];
                                     countdet++;
 
@@ -3802,7 +3815,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi23b[j];
                                     ydet[countdet] = yFi23b[j];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qFi23b[j];
+                                    qdet[countdet] = qTofd2rs[i1];//qFi23b[j];
                                     tdet[countdet] = tTofd2rs[i1] - timeFi23b[j];
                                     countdet++;
                                     fFi23b[j] = true;
@@ -3829,7 +3842,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                     qdet[countdet] = (int)(qTofd3rs[i1] + 0.5); // q for tracker must be integer
 
                     if (debug_fibcut)
-                        cout << "Tofd3r saved in fibcuts: " << xdet[countdet] * 100 << "; " << ydet[countdet] * 100
+                        cout << "Tofd3r saved in fibCorrel: " << xdet[countdet] * 100 << "; " << ydet[countdet] * 100
                              << "; " << qdet[countdet] << endl;
 
                     // fh_xy_tofd_ac->Fill(x1[tofd3r] * 100., y1[tofd3r] * 100.);
@@ -3837,9 +3850,304 @@ void R3BPreTrackS494::Exec(Option_t* option)
                     countdet++;
                     cTofd3rs[i1] = true;
                 }
+                
+                for (Int_t i = 0; i < mult31; i++)
+                {
+                    fh_tofd_vs_Fib31->Fill(xFi31[i] * 100., xTofd3rs[i1] * 100.);
+                    fh_ytofd_vs_yFib31->Fill(yFi31[i] * 100., yTofd3rs[i1] * 100.);
+                    fh_qtofd_vs_qFib[fi31]->Fill(qFi31[i], qTofd3rs[i1]);
+
+                    Double_t xtemp31;
+                    xtemp31 = -0.732 * xTofd3rs[i1] * 100. - 29.364; // erste ToFD Ebene
+
+                    if (debug_fibcut)
+                    {
+                        cout << "Fib31 before cut: " << i << " x: " << xFi31[i] * 100. << " q: " << qFi31[i] << endl;
+                        cout << "tofd3r before fi31 cut: " << xTofd3rs[i1] * 100. << ", " << yTofd3rs[i1] * 100. << ", "
+                             << qTofd3rs[i1] << endl;
+                        cout << "diff: " << std::abs(xtemp31 - xFi31[i] * 100.) << ", " << dx3 << endl;
+                    }
+
+                    if (fPairs && std::abs(xtemp31 - xFi31[i] * 100.) > dx3)
+                        continue;
+                    // for v2 (-20,30) -> (-60,60)
+                    if ((fSimu && abs(tTofd3rs[i1] - timeFi31[i]) > 50.) ||
+                        (!fSimu && ((tTofd3rs[i1] - timeFi31[i]) > 30. || tTofd3rs[i1] - timeFi31[i] < -20.)))
+                        continue;
+
+                    if (debug_fibcut)
+                    {
+                        cout << "Fib31 after cut: " << i << " x: " << xFi31[i] * 100. << " q: " << qFi31[i] << endl;
+                        cout << "tofd3r after fi31 cut: " << xTofd3rs[i1] * 100. << ", " << yTofd3rs[i1] * 100. << ", "
+                             << qTofd3rs[i1] << endl;
+                    }
+
+                    fh_tofd_vs_Fib31_ac->Fill(xFi31[i] * 100., xTofd3rs[i1] * 100.);
+                    fh_Fib_Time_ac[fi31]->Fill(xFi31[i] * 100., timeFi31[i]);
+                    fh_xy_Fib_ac[fi31]->Fill(xFi31[i] * 100., yFi31[i] * 100.);
+                    fh_ToT_Fib_ac[fi31]->Fill(xFi31[i] * 100., qFi31[i]);
+                    fh_Fibs_vs_Tofd_ac[fi31]->Fill(xTofd3rs[i1] * 100., xFi31[i] * 100.);
+                    fh_Fib_ToF_ac[fi31]->Fill(xFi31[i] * 100., tTofd3rs[i1] - timeFi31[i]);
+                    fh_qtofd_vs_qFib_ac[fi31]->Fill(qFi31[i], qTofd3rs[i1]);
+                    fh_Fib_ToF_vs_Qtofd[fi31]->Fill(qFi31[i], tTofd3rs[i1] - timeFi31[i]);
+
+                    for (Int_t j = 0; j < mult33; j++)
+                    {
+                        Double_t x31 =
+                            0.866 * xFi33[j] * 100. - 4.637 - offset_corr; // 1.1165 * xFi31[i] * 100. + 2.53856;
+
+                        fh_Fib33_vs_Fib31->Fill(xFi31[i] * 100., xFi33[j] * 100.);
+                        fh_Fib33_vs_Fib31_dx->Fill(xFi31[i] * 100., xFi33[j] * 100. - xFi31[i] * 100.);
+                        fh_Fib33_vs_Fib31_dt->Fill(xFi33[j] * 100., timeFi31[i] - timeFi33[j]);
+                        fh_qtofd_vs_qFib[fi33]->Fill(qFi33[j], qTofd3rs[i1]);
+                        if (debug_fibcut)
+
+                            cout << "Fib33 before fi31 cuts: " << j << " x: " << xFi33[j] << " q: " << qFi33[j]
+                                 << ", dx: " << abs(xFi31[i] * 100. - x31) << "; dx1: " << dx1
+                                 << ", dt: " << abs(timeFi31[i] - timeFi33[j]) << ", " << (tTofd3rs[i1] - timeFi33[j])
+                                 << endl;
+
+                        tempFi33 = false;
+                        // if (fSimu)
+                        //   tempFi33 = true;
+
+                        // FOR V2 (-25,30) -> (-60,60)
+                        if ((fSimu && abs(timeFi31[i] - timeFi33[j]) < 50. && abs(tTofd3rs[i1] - timeFi33[j]) < 50.) ||
+                            (!fSimu && abs(timeFi31[i] - timeFi33[j]) < dtft && (tTofd3rs[i1] - timeFi33[j]) < 30. &&
+                             (tTofd3rs[i1] - timeFi33[j]) > -25.))
+                            tempFi33 = true;
+
+                        if (abs(xFi31[i] * 100. - x31) < dx1 && xFi31[i] * 100. > -30. && xFi33[j] * 100. > -30. &&
+                            tempFi33)
+                        {
+                            fh_Fib33_vs_Fib31_ac->Fill(xFi31[i] * 100., xFi33[j] * 100.);
+                            fh_Fib33_vs_Fib31_dx_ac->Fill(xFi31[i] * 100., xFi33[j] * 100. - xFi31[i] * 100.);
+
+                            fh_Fib_Time_ac[fi33]->Fill(xFi33[j] * 100., timeFi33[j]);
+                            fh_xy_Fib_ac[fi33]->Fill(xFi33[j] * 100., yFi33[j] * 100.);
+                            fh_ToT_Fib_ac[fi33]->Fill(xFi33[j] * 100., qFi33[j]);
+                            fh_Fibs_vs_Tofd_ac[fi33]->Fill(xTofd3rs[i1] * 100., xFi33[j] * 100.);
+                            fh_Fib_ToF_ac[fi33]->Fill(xFi33[j] * 100., tTofd3rs[i1] - timeFi33[j]);
+                            fh_qtofd_vs_qFib_ac[fi33]->Fill(qFi33[j], qTofd3rs[i1]);
+                            fh_Fib33_vs_Fib31_tot->Fill(qFi33[j], qFi31[i]);
+                            fh_Fib_ToF_vs_Qtofd[fi33]->Fill(qFi33[j], tTofd3rs[i1] - timeFi33[j]);
+
+                            if (debug_fibcut)
+                                cout << "Fib33 after fi31 cuts: " << j << " x: " << xFi33[j] << " q: " << qFi33[j]
+                                     << endl;
+
+                            cond1 = kTRUE;
+                            if (debug_fibcut)
+                                cout << "cond1" << endl;
+
+                            qtemp = -10.;
+                            if (!maxWerte )
+                               //&& ((cut_qfi31_qfi33_z2->IsInside(qFi33[j], qFi31[i])) ||
+                                 //                      (cut_qfi31_qfi33_z6->IsInside(qFi33[j], qFi31[i]))))
+                            {
+                                if (!fFi31[i])
+                                {
+                                   // qtemp = qFi31[i];
+                                    if (fGraphCuts )
+                                    {
+                                        /*if (cut_qfi31->IsInside(qFi33[j], qFi31[i]) && qFi31[i] < 13.)
+                                            qtemp = 6.;
+                                        else if(!(cut_qfi31->IsInside(qFi33[j], qFi31[i])) && qFi31[i] < 13.)
+                                            qtemp = 2.;
+                                        else
+                                            qtemp = 0.;
+                                        if (cut_qfi31->IsInside(xFi31[i] * 100., qFi31[i]))
+                                            qtemp = 2.;
+                                        else
+                                            qtemp = 6.;*/
+                                        if (cut_qfi31_qfi33_z2->IsInside(qFi33[j], qFi31[i]))
+                                            qtemp = 2.;
+                                        if (cut_qfi31_qfi33_z6->IsInside(qFi33[j], qFi31[i]))
+                                            qtemp = 6.;
+                                    }
+                                    detector[countdet] = fi31;
+                                    xdet[countdet] = xFi31[i];
+                                    ydet[countdet] = yFi31[i];
+                                    zdet[countdet] = 0.;
+                                    qdet[countdet] = qTofd3rs[i1];//qtemp; // qFi31[i];
+                                    tdet[countdet] = tTofd3rs[i1] - timeFi31[i];
+                                    countdet++;
+                                    fFi31[i] = true;
+                                }
+                                if (!fFi33[j])
+                                {
+                                  //  qtemp = qFi33[j];
+                                    if (fGraphCuts ) 
+                                    {
+                                        /* if (cut_qfi33->IsInside(qFi33[j], qFi31[i]) && qFi33[j] < 13.)
+                                             qtemp = 6.;
+                                         else if(!(cut_qfi33->IsInside(qFi33[j], qFi31[i])) && qFi33[j] < 13.)
+                                             qtemp = 2.;
+                                         else
+                                             qtemp = 0.;
+                                        if (cut_qfi33->IsInside(xFi33[j] * 100., qFi33[j]))
+                                            qtemp = 2.;
+                                        else
+                                            qtemp = 6.;*/
+                                        if (cut_qfi31_qfi33_z2->IsInside(qFi33[j], qFi31[i]))
+                                            qtemp = 2.;
+                                        if (cut_qfi31_qfi33_z6->IsInside(qFi33[j], qFi31[i]))
+                                            qtemp = 6.;
+                                    }
+                                    detector[countdet] = fi33;
+                                    xdet[countdet] = xFi33[j];
+                                    ydet[countdet] = yFi33[j];
+                                    zdet[countdet] = 0.;
+                                    qdet[countdet] = qTofd3rs[i1];//qtemp; // qFi33[j];
+                                    tdet[countdet] = tTofd3rs[i1] - timeFi33[j];
+                                    countdet++;
+                                    fFi33[j] = true;
+                                }
+                            }
+                        }
+                    }
+                    for (Int_t j = 0; j < mult23a; j++)
+                    {
+                        Double_t x31 = -6.625 * xFi23a[j] * 100. - 29.29; //-6.8672 * xFi23a[j] * 100. - 27.3507;
+                        // if (abs(xFi31[i] * 100. - x31) < dx2 && xFi31[i] > -100 && xFi23a[j] > -100)
+                        Double_t x23_ridge = -4.42618e+00 - 1.49472e-01 * xFi31[i] * 100;
+
+                        fh_Fib31_vs_Fib23a->Fill(xFi23a[j] * 100., xFi31[i] * 100.);
+                        fh_Fib31_vs_Fib23a_dx->Fill(xFi23a[j] * 100., xFi31[i] * 100. - xFi23a[j] * 100.);
+                        fh_Fib31_vs_Fib23a_dt->Fill(xFi31[i] * 100. - xFi23a[j] * 100., timeFi31[i] - timeFi23a[j]);
+
+                        tempFi23ar = false;
+                        //	if (fSimu)
+                        //	tempFi23ar = true;
+                        // FOR (-25,28) -> (-60,60)
+                        if ((fSimu && abs(tTofd3rs[i1] - timeFi23a[j]) < 50. &&
+                             abs(tTofd3rs[i1] - timeFi23a[j]) < 50.) ||
+                            (!fSimu && ((tTofd3rs[i1] - timeFi23a[j]) < 28. && (tTofd3rs[i1] - timeFi23a[j]) > -25. &&
+                                        abs(timeFi31[i] - timeFi23a[j]) < dtft)))
+                            tempFi23ar = true;
+                        // if (abs(xFi31[i] * 100. - x31) < dx2 && xFi31[i]*100. > -30 && xFi23a[j]*100. > -6 &&
+                        if ((!fPairs) ||
+                            //   (fPairs && (xFi23a[j] * 100.) < -0.26 && tempFi23ar)) // && abs(xFi31[i] * 100. - x31)
+                            //   < dx2))
+                            (fPairs && tempFi23ar && abs(xFi23a[j] * 100. - x23_ridge) < dx4))
+                        {
+
+                            fh_Fib31_vs_Fib23a_ac->Fill(xFi23a[j] * 100., xFi31[i] * 100.);
+                            fh_Fib31_vs_Fib23a_dx_ac->Fill(xFi23a[j] * 100., xFi31[i] * 100. - xFi23a[j] * 100.);
+
+                            fh_Fib_Time_ac[fi23a]->Fill(xFi23a[j] * 100., timeFi23a[j]);
+                            fh_xy_Fib_ac[fi23a]->Fill(xFi23a[j] * 100., yFi23a[j] * 100.);
+                            fh_ToT_Fib_ac[fi23a]->Fill(xFi23a[j] * 100., qFi23a[j]);
+                            fh_Fibs_vs_Tofd_ac[fi23a]->Fill(xTofd3rs[i1] * 100., xFi23a[j] * 100.);
+                            fh_Fib_ToF_ac[fi23a]->Fill(xFi23a[j] * 100., tTofd3rs[i1] - timeFi23a[j]);
+                            fh_Fib23a_vs_Fib3X_tot->Fill(qFi23a[j], qFi31[i]);
+                            fh_Fib_ToF_vs_Qtofd[fi23a]->Fill(qTofd3rs[i1], tTofd3rs[i1] - timeFi23a[j]);
+
+                            if (debug_fibcut)
+                                cout << "Fib23a after fi31 cuts" << j << " x: " << xFi23a[j] << " q: " << qFi23a[j]
+                                     << endl;
+
+                            cond2 = kTRUE;
+                            if (debug_fibcut)
+                                cout << "cond2" << endl;
+
+                            if (!maxWerte)
+                            {
+                                if (!fFi23a[j])
+                                {
+                                    detector[countdet] = fi23a;
+                                    xdet[countdet] = xFi23a[j];
+                                    ydet[countdet] = yFi23a[j];
+                                    zdet[countdet] = 0.;
+                                    qdet[countdet] = qTofd3rs[i1];//qFi23a[j];
+                                    tdet[countdet] = tTofd3rs[i1] - timeFi23a[j];
+                                    countdet++;
+
+                                    detector[countdet] = fi23ar;
+                                    xdet[countdet] = xFi23a[j];
+                                    ydet[countdet] = yFi23a[j];
+                                    zdet[countdet] = 0.;
+                                    qdet[countdet] = qTofd3rs[i1];//qFi23a[j];
+                                    tdet[countdet] = tTofd3rs[i1] - timeFi23a[j];
+                                    countdet++;
+
+                                    fFi23a[j] = true;
+                                }
+                            }
+                        }
+                    }
+                    for (Int_t j = 0; j < mult23b; j++)
+                    {
+                        // Double_t x31 = -6.8672 * xFi23b[j] * 100. - 27.3507;
+                        // if (abs(xFi31[i] * 100. - x31) < dx2 && xFi31[i] > -100 && xFi23b[j] > -100)
+                        fh_tofdright_vs_Fib23b->Fill(yFi23b[j] * 100., yTofd3rs[i1] * 100.);
+                        fh_Fib31_vs_Fib23b_dx->Fill(yFi23b[j] * 100., yFi31[i] * 100. - yFi23b[j] * 100.);
+                        fh_Fib31_vs_Fib23b_dt->Fill(yFi23b[j] * 100., timeFi31[i] - timeFi23b[j]);
+
+                        tempFi23br = false;
+                        //	if (fSimu)
+                        //		tempFi23br = true;
+                        // FOR V2 (-25,25) -> (-60,60)
+                        if ((fSimu && abs(tTofd3rs[i1] - timeFi23b[j]) < 50. &&
+                             abs(timeFi31[i] - timeFi23b[j]) < 50.) ||
+                            (!fSimu && (tTofd3rs[i1] - timeFi23b[j]) < 35. && (tTofd3rs[i1] - timeFi23b[j]) > -30. &&
+                             abs(timeFi31[i] - timeFi23b[j]) < (dtft + 2.)))
+                            tempFi23br = true;
+
+                        Double_t ycheck = 7.6358668 * yFi23b[j] * 100. - 0.0817257;
+                        if (debug_fibcut)
+                        {
+                            cout << "Before Tofd vs fi23b: " << endl;
+                            cout << "Tofd2r: " << yTofd3rs[i1] * 100 << "; " << qTofd3rs[i1] << ", " << endl;
+                            cout << "Fib23b: " << yFi23b[j] * 100. << endl;
+                            cout << "ycheck1:" << ycheck << ", " << abs(yTofd3rs[i1] * 100. - ycheck) << endl;
+                        }
+                        // commented for v2-v8
+                        if (fPairs && std::abs(yTofd3rs[i1] * 100. - ycheck) > dytofdfib23b)
+                            continue;
+
+                        if ((!fPairs) ||
+                            (fPairs && tempFi23br)) //(fPairs && abs(yFi23b[j] * 100.) > 0.26 && tempFi23br))
+                        {
+                            fh_tofdright_vs_Fib23b_ac->Fill(yFi23b[j] * 100., yTofd3rs[i1] * 100.);
+                            fh_Fib31_vs_Fib23b_dx_ac->Fill(yFi23b[j] * 100., yFi31[i] * 100. - yFi23b[j] * 100.);
+
+                            fh_Fib_Time_ac[fi23b]->Fill(yFi23b[j] * 100., timeFi23b[j]);
+                            fh_xy_Fib_ac[fi23b]->Fill(xFi23b[j] * 100., yFi23b[j] * 100.);
+                            fh_ToT_Fib_ac[fi23b]->Fill(yFi23b[j] * 100., qFi23b[j]);
+                            fh_Fibs_vs_Tofd_ac[fi23b]->Fill(yTofd3rs[i1] * 100., yFi23b[j] * 100.);
+                            fh_Fib_ToF_ac[fi23b]->Fill(yFi23b[j] * 100., tTofd3rs[i1] - timeFi23b[j]);
+                            fh_Fib23b_vs_Fib3X_tot->Fill(qFi23b[j], qFi31[i]);
+                            fh_Fib_ToF_vs_Qtofd[fi23b]->Fill(qTofd3rs[i1], tTofd3rs[i1] - timeFi23b[j]);
+
+                            if (debug_fibcut)
+                                cout << "Fib23b after fi31 cuts: " << j << " y: " << yFi23b[j] << " q: " << qFi23b[j]
+                                     << endl;
+
+                            cond3 = kTRUE;
+                            if (debug_fibcut)
+                                cout << "cond3" << endl;
+
+                            if (!maxWerte)
+                            {
+                                if (!fFi23b[j])
+                                {
+                                    detector[countdet] = fi23b;
+                                    xdet[countdet] = xFi23b[j];
+                                    ydet[countdet] = yFi23b[j];
+                                    zdet[countdet] = 0.;
+                                    qdet[countdet] = qTofd3rs[i1];//qFi23b[j];
+                                    tdet[countdet] = tTofd3rs[i1] - timeFi23b[j];
+                                    countdet++;
+                                    fFi23b[j] = true;
+                                }
+                            }
+                        }
+                    }
+                }
             }
             if (debug_fibcut)
-                cout << "**** FibCuts ON THE LEFT SIDE *****" << endl;
+                cout << "**** fibCorrel ON THE LEFT SIDE *****" << endl;
 
             if (debug_fibcut)
                 cout << "**Loop over Tofd1l ****" << endl;
@@ -3856,7 +4164,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                     qdet[countdet] = (int)(qTofd1ls[i1] + 0.5); // q for tracker must be integer
 
                     if (debug_fibcut)
-                        cout << "Tofd1l saved in fibcuts: " << xdet[countdet] * 100 << "; " << ydet[countdet] * 100
+                        cout << "Tofd1l saved in fibCorrel: " << xdet[countdet] * 100 << "; " << ydet[countdet] * 100
                              << "; " << qdet[countdet] << endl;
 
                     //  fh_xy_tofd_ac->Fill(x1[tofd1l] * 100., y1[tofd1l] * 100.);
@@ -3892,7 +4200,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
 
                     if (debug_fibcut)
                     {
-                        cout << "Fib30after fibcuts: " << i << " x: " << xFi30[i] << " q: " << qFi30[i] << endl;
+                        cout << "Fib30after fibCorrel: " << i << " x: " << xFi30[i] << " q: " << qFi30[i] << endl;
                         cout << "Tofd1l after fi30 cuts: " << xTofd1ls[i1] * 100. << ", " << yTofd1ls[i1] * 100. << ", "
                              << qTofd1ls[i1] << endl;
                     }
@@ -3955,14 +4263,15 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                 cout << "cond4" << endl;
 
                             qtemp = -10.;
-                            if (!maxWerte &&
-                                (fSimu || (!fSimu && (((cut_qfi30_qfi32_z2->IsInside(qFi32[j], qFi30[i])) ||
-                                                       (cut_qfi30_qfi32_z6->IsInside(qFi32[j], qFi30[i])))))))
+                            if (!maxWerte )
+                               // && ((cut_qfi30_qfi32_z2->IsInside(qFi32[j], qFi30[i])) ||
+                                    //                   (cut_qfi30_qfi32_z6->IsInside(qFi32[j], qFi30[i]))))
                             {
+								if (debug_fibcut) cout <<"Charges inside cuts"<<endl;
                                 if (!fFi30[i])
                                 {
-                                    qtemp = qFi30[i];
-                                    if (fGraphCuts && !fSimu)
+                                  //  qtemp = qFi30[i];
+                                    if (fGraphCuts ) 
                                     {
                                         /*if (cut_qfi30->IsInside(qFi32[j], qFi30[i]) && qFi30[i] < 13.)
                                             qtemp = 6.;
@@ -3978,20 +4287,21 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                             qtemp = 2.;
                                         if (cut_qfi30_qfi32_z6->IsInside(qFi32[j], qFi30[i]))
                                             qtemp = 6.;
+                                      if (debug_fibcut)  cout<<"Fib30 charge: "<<qtemp<<endl;
                                     }
                                     detector[countdet] = fi30;
                                     xdet[countdet] = xFi30[i];
                                     ydet[countdet] = yFi30[i];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qtemp; // qFi30[i];
+                                    qdet[countdet] = qTofd1ls[i1];//qtemp; // qFi30[i];
                                     tdet[countdet] = tTofd1ls[i1] - timeFi30[i];
                                     countdet++;
                                     fFi30[i] = true;
                                 }
                                 if (!fFi32[j])
                                 {
-                                    qtemp = qFi32[j];
-                                    if (fGraphCuts && !fSimu)
+                                   // qtemp = qFi32[j];
+                                    if (fGraphCuts ) 
                                     {
                                         /*  if (cut_qfi32->IsInside(qFi32[j], qFi30[i]) && qFi32[j] < 13.)
                                               qtemp = 6.;
@@ -4008,12 +4318,13 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                             qtemp = 2.;
                                         if (cut_qfi30_qfi32_z6->IsInside(qFi32[j], qFi30[i]))
                                             qtemp = 6.;
+                                      if (debug_fibcut)  cout<<"Fib32 charge: "<<qtemp<<endl;
                                     }
                                     detector[countdet] = fi32;
                                     xdet[countdet] = xFi32[j];
                                     ydet[countdet] = yFi32[j];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qtemp; // qFi32[j];
+                                    qdet[countdet] = qTofd1ls[i1];//qtemp; // qFi32[j];
                                     tdet[countdet] = tTofd1ls[i1] - timeFi32[j];
                                     countdet++;
                                     fFi32[j] = true;
@@ -4074,7 +4385,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi23a[j];
                                     ydet[countdet] = yFi23a[j];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qFi23a[j];
+                                    qdet[countdet] = qTofd1ls[i1];//qFi23a[j];
                                     tdet[countdet] = tTofd1ls[i1] - timeFi23a[j];
                                     countdet++;
 
@@ -4082,7 +4393,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi23a[j];
                                     ydet[countdet] = yFi23a[j];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qFi23a[j];
+                                    qdet[countdet] = qTofd1ls[i1];//qFi23a[j];
                                     tdet[countdet] = tTofd1ls[i1] - timeFi23a[j];
                                     countdet++;
                                     fFi23a[j] = true;
@@ -4153,7 +4464,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi23b[j];
                                     ydet[countdet] = yFi23b[j];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qFi23b[j];
+                                    qdet[countdet] = qTofd1ls[i1];//qFi23b[j];
                                     tdet[countdet] = tTofd1ls[i1] - timeFi23b[j];
                                     countdet++;
                                     fFi23b[j] = true;
@@ -4179,7 +4490,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                     qdet[countdet] = (int)(qTofd2ls[i1] + 0.5); // q for tracker must be integer
 
                     if (debug_fibcut)
-                        cout << "Tofd2l saved in fibcuts: " << xdet[countdet] * 100 << "; " << ydet[countdet] * 100
+                        cout << "Tofd2l saved in fibCorrel: " << xdet[countdet] * 100 << "; " << ydet[countdet] * 100
                              << "; " << qdet[countdet] << endl;
 
                     //  fh_xy_tofd_ac->Fill(x1[tofd1l] * 100., y1[tofd1l] * 100.);
@@ -4216,7 +4527,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
 
                     if (debug_fibcut)
                     {
-                        cout << "Fib30after fibcuts: " << i << " x: " << xFi30[i] << " q: " << qFi30[i] << endl;
+                        cout << "Fib30after fibCorrel: " << i << " x: " << xFi30[i] << " q: " << qFi30[i] << endl;
                         cout << "Tofd2l after fi30 cuts: " << xTofd2ls[i1] * 100. << ", " << yTofd2ls[i1] * 100. << ", "
                              << qTofd2ls[i1] << endl;
                     }
@@ -4258,7 +4569,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                             fh_Fib_Time_ac[fi32]->Fill(xFi32[j] * 100., timeFi32[j]);
                             fh_xy_Fib_ac[fi32]->Fill(xFi32[j] * 100., yFi32[j] * 100.);
                             fh_ToT_Fib_ac[fi32]->Fill(xFi32[j] * 100., qFi32[j]);
-                            fh_Fibs_vs_Tofd_ac[fi32]->Fill(xTofd2ls[i1] * 100. + randx, xFi32[j] * 100.);
+                            fh_Fibs_vs_Tofd_ac[fi32]->Fill(xTofd2ls[i1] * 100., xFi32[j] * 100.);
                             fh_Fib_ToF_ac[fi32]->Fill(xFi32[j] * 100., tTofd2ls[i1] - timeFi32[j]);
                             fh_qtofd_vs_qFib_ac[fi32]->Fill(qFi32[j], qTofd2ls[i1]);
                             fh_Fib32_vs_Fib30_tot->Fill(qFi32[j], qFi30[i]);
@@ -4273,14 +4584,14 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                 cout << "cond4" << endl;
 
                             qtemp = -10.;
-                            if (!maxWerte &&
-                                (fSimu || (!fSimu && (((cut_qfi30_qfi32_z2->IsInside(qFi32[j], qFi30[i])) ||
-                                                       (cut_qfi30_qfi32_z6->IsInside(qFi32[j], qFi30[i])))))))
+                            if (!maxWerte )
+                              // &&  ((cut_qfi30_qfi32_z2->IsInside(qFi32[j], qFi30[i])) ||
+                                   //                    (cut_qfi30_qfi32_z6->IsInside(qFi32[j], qFi30[i]))))
                             {
                                 if (!fFi30[i])
                                 {
-                                    qtemp = qFi30[i];
-                                    if (fGraphCuts && !fSimu)
+                                  //  qtemp = qFi30[i];
+                                    if (fGraphCuts ) 
                                     {
                                         /*  if (cut_qfi30->IsInside(qFi32[j], qFi30[i]) && qFi30[i] < 13.)
                                               qtemp = 6.;
@@ -4302,15 +4613,15 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi30[i];
                                     ydet[countdet] = yFi30[i];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qtemp; // qFi30[i];
+                                    qdet[countdet] = qTofd2ls[i1];//qtemp; // qFi30[i];
                                     tdet[countdet] = tTofd2ls[i1] - timeFi30[i];
                                     countdet++;
                                     fFi30[i] = true;
                                 }
                                 if (!fFi32[j])
                                 {
-                                    qtemp = qFi32[j];
-                                    if (fGraphCuts && !fSimu)
+                                  //  qtemp = qFi32[j];
+                                    if (fGraphCuts ) 
                                     {
                                         /*  if (cut_qfi32->IsInside(qFi32[j], qFi30[i]) && qFi32[j] < 13.)
                                               qtemp = 6.;
@@ -4333,7 +4644,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi32[j];
                                     ydet[countdet] = yFi32[j];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qtemp; // qFi32[j];
+                                    qdet[countdet] = qTofd2ls[i1];//qtemp; // qFi32[j];
                                     tdet[countdet] = tTofd2ls[i1] - timeFi32[j];
                                     countdet++;
                                     fFi32[j] = true;
@@ -4395,7 +4706,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi23a[j];
                                     ydet[countdet] = yFi23a[j];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qFi23a[j];
+                                    qdet[countdet] = qTofd2ls[i1];//qFi23a[j];
                                     tdet[countdet] = tTofd2ls[i1] - timeFi23a[j];
                                     countdet++;
 
@@ -4403,7 +4714,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi23a[j];
                                     ydet[countdet] = yFi23a[j];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qFi23a[j];
+                                    qdet[countdet] = qTofd2ls[i1];//qFi23a[j];
                                     tdet[countdet] = tTofd2ls[i1] - timeFi23a[j];
                                     countdet++;
                                     fFi23a[j] = true;
@@ -4473,7 +4784,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                                     xdet[countdet] = xFi23b[j];
                                     ydet[countdet] = yFi23b[j];
                                     zdet[countdet] = 0.;
-                                    qdet[countdet] = qFi23b[j];
+                                    qdet[countdet] = qTofd2ls[i1];//qFi23b[j];
                                     tdet[countdet] = tTofd2ls[i1] - timeFi23b[j];
                                     countdet++;
                                     fFi23b[j] = true;
@@ -4499,7 +4810,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
                     qdet[countdet] = (int)(qTofd3ls[i1] + 0.5); // q for tracker must be integer
 
                     if (debug_fibcut)
-                        cout << "Tofd3l saved in fibcuts: " << xdet[countdet] * 100 << "; " << ydet[countdet] * 100
+                        cout << "Tofd3l saved in fibCorrel: " << xdet[countdet] * 100 << "; " << ydet[countdet] * 100
                              << "; " << qdet[countdet] << endl;
 
                     //  fh_xy_tofd_ac->Fill(x1[tofd3l] * 100., y1[tofd3l] * 100.);
@@ -4507,6 +4818,301 @@ void R3BPreTrackS494::Exec(Option_t* option)
                     countdet++;
                     cTofd3ls[i1] = true;
                 }
+                    for (Int_t i = 0; i < mult30; i++)
+                {
+
+                    fh_tofd_vs_Fib30->Fill(xFi30[i] * 100., xTofd3ls[i1] * 100.);
+                    fh_ytofd_vs_yFib30->Fill(yFi30[i] * 100., yTofd3ls[i1] * 100.);
+                    fh_qtofd_vs_qFib[fi30]->Fill(qFi30[i], qTofd3ls[i1]);
+
+                    Double_t xtemp30;
+                    xtemp30 = 0.7796 * xTofd3ls[i1] * 100. - 28.669; // dritte ToFD Ebene
+
+                    if (debug_fibcut)
+                    {
+                        cout << "Fib30 before cut: " << i << " x: " << xFi30[i] * 100. << " q: " << qFi30[i] << endl;
+                        cout << "tofd3l before fi30 cut: " << xTofd3ls[i1] * 100. << ", " << yTofd3ls[i1] * 100. << ", "
+                             << qTofd3ls[i1] << endl;
+                        cout << "Diff: " << std::abs(xtemp30 - xFi30[i] * 100.) << ", " << dx3 << endl;
+                    }
+
+                    if (fPairs && std::abs(xtemp30 - xFi30[i] * 100.) > dx3)
+                        continue;
+
+                    // for v2 (-25,20) -> (-60,60)
+                    if ((fSimu && abs(tTofd3ls[i1] - timeFi30[i]) > 50.) ||
+                        (!fSimu && ((tTofd3ls[i1] - timeFi30[i]) > 20. || (tTofd3ls[i1] - timeFi30[i]) < -25.)))
+                        continue;
+
+                    if (debug_fibcut)
+                    {
+                        cout << "Fib30after fibCorrel: " << i << " x: " << xFi30[i] << " q: " << qFi30[i] << endl;
+                        cout << "Tofd3l after fi30 cuts: " << xTofd3ls[i1] * 100. << ", " << yTofd3ls[i1] * 100. << ", "
+                             << qTofd3ls[i1] << endl;
+                    }
+
+                    fh_tofd_vs_Fib30_ac->Fill(xFi30[i] * 100., xTofd3ls[i1] * 100.);
+                    fh_Fib_ToF_ac[fi30]->Fill(xFi30[i] * 100., tTofd3ls[i1] - timeFi30[i]);
+                    fh_xy_Fib_ac[fi30]->Fill(xFi30[i] * 100., yFi30[i] * 100.);
+                    fh_ToT_Fib_ac[fi30]->Fill(xFi30[i] * 100., qFi30[i]);
+                    fh_Fibs_vs_Tofd_ac[fi30]->Fill(xTofd3ls[i1] * 100., xFi30[i] * 100.);
+                    fh_Fib_Time_ac[fi30]->Fill(xFi30[i] * 100., timeFi30[i]);
+                    fh_qtofd_vs_qFib_ac[fi30]->Fill(qFi30[i], qTofd3ls[i1]);
+                    fh_Fib_ToF_vs_Qtofd[fi30]->Fill(qTofd3ls[i1], tTofd3ls[i1] - timeFi30[i]);
+
+                    for (Int_t j = 0; j < mult32; j++)
+                    {
+                        fh_Fib32_vs_Fib30->Fill(xFi30[i] * 100., xFi32[j] * 100.);
+                        fh_Fib32_vs_Fib30_dx->Fill(xFi30[i] * 100., xFi32[j] * 100. - xFi30[i] * 100.);
+                        fh_Fib32_vs_Fib30_dt->Fill(xFi32[j] * 100., timeFi30[i] - timeFi32[j]);
+                        fh_qtofd_vs_qFib[fi32]->Fill(qFi32[j], qTofd3ls[i1]);
+
+                        Double_t x30 =
+                            0.873 * xFi32[j] * 100. - 3.302 - offset_corr; // 1.10926 * xFi30[i] * 100. + 2.8943;
+                        tempFi32 = false;
+                        //	if (fSimu)
+                        //	tempFi32 = true;
+
+                        // for v2: (-25,20) -> (-60,60)
+                        if ((fSimu && abs(timeFi30[i] - timeFi32[j]) < 50. && abs(tTofd3ls[i1] - timeFi32[j]) < 50.) ||
+                            (!fSimu && abs(timeFi30[i] - timeFi32[j]) < dtft && (tTofd3ls[i1] - timeFi32[j]) < 20. &&
+                             (tTofd3ls[i1] - timeFi32[j]) > -25.))
+                            tempFi32 = true;
+
+                        if ((abs(xFi30[i] * 100. - x30) < dx1 && xFi32[j] * 100. > -30 && xFi30[i] * 100. > -30. &&
+                             tempFi32))
+                        {
+                            fh_Fib32_vs_Fib30_ac->Fill(xFi30[i] * 100., xFi32[j] * 100.);
+                            fh_Fib32_vs_Fib30_dx_ac->Fill(xFi30[i] * 100., xFi32[j] * 100. - xFi30[i] * 100.);
+
+                            fh_Fib_Time_ac[fi32]->Fill(xFi32[j] * 100., timeFi32[j]);
+                            fh_xy_Fib_ac[fi32]->Fill(xFi32[j] * 100., yFi32[j] * 100.);
+                            fh_ToT_Fib_ac[fi32]->Fill(xFi32[j] * 100., qFi32[j]);
+                            fh_Fibs_vs_Tofd_ac[fi32]->Fill(xTofd3ls[i1] * 100., xFi32[j] * 100.);
+                            fh_Fib_ToF_ac[fi32]->Fill(xFi32[j] * 100., tTofd3ls[i1] - timeFi32[j]);
+                            fh_qtofd_vs_qFib_ac[fi32]->Fill(qFi32[j], qTofd3ls[i1]);
+                            fh_Fib32_vs_Fib30_tot->Fill(qFi32[j], qFi30[i]);
+                            fh_Fib_ToF_vs_Qtofd[fi32]->Fill(qTofd3ls[i1], tTofd3ls[i1] - timeFi32[j]);
+
+                            if (debug_fibcut)
+                                cout << "Fib32 after fi30 cuts: " << j << " x: " << xFi32[j] << " q: " << qFi32[j]
+                                     << endl;
+
+                            cond4 = kTRUE;
+                            if (debug_fibcut)
+                                cout << "cond4" << endl;
+
+                            qtemp = -10.;
+                            if (!maxWerte )
+                                // && ((cut_qfi30_qfi32_z2->IsInside(qFi32[j], qFi30[i])) ||
+                                      //                 (cut_qfi30_qfi32_z6->IsInside(qFi32[j], qFi30[i]))))
+                            {
+                                if (!fFi30[i])
+                                {
+                                 //   qtemp = qFi30[i];
+                                    if (fGraphCuts ) 
+                                    {
+                                        /*  if (cut_qfi30->IsInside(qFi32[j], qFi30[i]) && qFi30[i] < 13.)
+                                              qtemp = 6.;
+                                          else if(!(cut_qfi30->IsInside(qFi32[j], qFi30[i])) && qFi30[i] < 13.)
+                                              qtemp = 2.;
+                                          else
+                                              qtemp = 0.;
+
+                                        if (cut_qfi30->IsInside(xFi30[i] * 100., qFi30[i]))
+                                            qtemp = 2.;
+                                        else
+                                            qtemp = 6.;*/
+                                        if (cut_qfi30_qfi32_z2->IsInside(qFi32[j], qFi30[i]))
+                                            qtemp = 2.;
+                                        if (cut_qfi30_qfi32_z6->IsInside(qFi32[j], qFi30[i]))
+                                            qtemp = 6.;
+                                    }
+                                    detector[countdet] = fi30;
+                                    xdet[countdet] = xFi30[i];
+                                    ydet[countdet] = yFi30[i];
+                                    zdet[countdet] = 0.;
+                                    qdet[countdet] = qTofd3ls[i1];//qtemp; // qFi30[i];
+                                    tdet[countdet] = tTofd3ls[i1] - timeFi30[i];
+                                    countdet++;
+                                    fFi30[i] = true;
+                                }
+                                if (!fFi32[j])
+                                {
+                                //    qtemp = qFi32[j];
+                                    if (fGraphCuts ) 
+                                    {
+                                        /*  if (cut_qfi32->IsInside(qFi32[j], qFi30[i]) && qFi32[j] < 13.)
+                                              qtemp = 6.;
+                                          else if(!(cut_qfi32->IsInside(qFi32[j], qFi30[i])) && qFi32[j] < 13.)
+                                              qtemp = 2.;
+                                          else
+                                              qtemp = 0.;
+
+                                        if (cut_qfi32->IsInside(xFi32[j] * 100., qFi32[j]))
+                                            qtemp = 2.;
+                                        else
+                                            qtemp = 6.;*/
+
+                                        if (cut_qfi30_qfi32_z2->IsInside(qFi32[j], qFi30[i]))
+                                            qtemp = 2.;
+                                        if (cut_qfi30_qfi32_z6->IsInside(qFi32[j], qFi30[i]))
+                                            qtemp = 6.;
+                                    }
+                                    detector[countdet] = fi32;
+                                    xdet[countdet] = xFi32[j];
+                                    ydet[countdet] = yFi32[j];
+                                    zdet[countdet] = 0.;
+                                    qdet[countdet] = qTofd3ls[i1];//qtemp; // qFi32[j];
+                                    tdet[countdet] = tTofd3ls[i1] - timeFi32[j];
+                                    countdet++;
+                                    fFi32[j] = true;
+                                }
+                            }
+                        }
+                    }
+                    for (Int_t j = 0; j < mult23a; j++)
+                    {
+                        fh_Fib30_vs_Fib23a->Fill(xFi23a[j] * 100., xFi30[i] * 100.);
+                        fh_Fib30_vs_Fib23a_dx->Fill(xFi23a[j] * 100., xFi30[i] * 100. - xFi23a[j] * 100.);
+                        fh_Fib30_vs_Fib23a_dt->Fill(xFi30[i] * 100. - xFi23a[j] * 100., timeFi30[i] - timeFi23a[j]);
+
+                        Double_t x30 = 6.498 * xFi23a[j] * 100. - 28.93;
+                        // if (abs(xFi30[i] * 100. - x30) < dx2 && xFi30[i] > -100 && xFi23a[j] > -100)
+                        Double_t x23_ridge = 4.27564e+00 + 1.48326e-01 * xFi30[i] * 100;
+
+                        tempFi23al = false;
+                        // if (fSimu)
+                        //  tempFi23al = true;
+
+                        // for v2 -25 -> -60   && 28 -> 60
+                        if ((fSimu && abs(tTofd3ls[i1] - timeFi23a[j]) < 50. &&
+                             abs(timeFi30[i] - timeFi23a[j]) < 50.) ||
+                            (!fSimu && (tTofd3ls[i1] - timeFi23a[j]) < 28. && (tTofd3ls[i1] - timeFi23a[j]) > -25. &&
+                             abs(timeFi30[i] - timeFi23a[j]) < dtft))
+                            tempFi23al = true;
+
+                        if ((!fPairs) ||
+                            //  (fPairs && (xFi23a[j] * 100.) > 0.26 && tempFi23al)) // && abs(xFi30[i] * 100. - x30) <
+                            //  dx2))
+                            (fPairs && tempFi23al && abs(xFi23a[j] * 100. - x23_ridge) < dx4))
+                        {
+
+                            fh_Fib30_vs_Fib23a_ac->Fill(xFi23a[j] * 100., xFi30[i] * 100.);
+                            fh_Fib30_vs_Fib23a_dx_ac->Fill(xFi23a[j] * 100., xFi30[i] * 100. - xFi23a[j] * 100.);
+
+                            fh_Fib_Time_ac[fi23a]->Fill(xFi23a[j] * 100., timeFi23a[j]);
+                            fh_xy_Fib_ac[fi23a]->Fill(xFi23a[j] * 100., yFi23a[j] * 100.);
+                            fh_ToT_Fib_ac[fi23a]->Fill(xFi23a[j] * 100., qFi23a[j]);
+                            fh_Fibs_vs_Tofd_ac[fi23a]->Fill(xTofd3ls[i1] * 100., xFi23a[j] * 100.);
+                            fh_Fib_ToF_ac[fi23a]->Fill(xFi23a[j] * 100., tTofd3ls[i1] - timeFi23a[j]);
+                            fh_Fib23a_vs_Fib3X_tot->Fill(qFi23a[j], qFi30[i]);
+                            fh_Fib_ToF_vs_Qtofd[fi23a]->Fill(qTofd3ls[i1], tTofd3ls[i1] - timeFi23a[j]);
+
+                            if (debug_fibcut)
+                                cout << "Fib23a after fi30 cuts: " << j << " x: " << xFi23a[j] << " q: " << qFi23a[j]
+                                     << endl;
+
+                            cond5 = kTRUE;
+                            if (debug_fibcut)
+                                cout << "cond5" << endl;
+
+                            if (!maxWerte)
+                            {
+                                if (!fFi23a[j])
+                                {
+                                    detector[countdet] = fi23a;
+                                    xdet[countdet] = xFi23a[j];
+                                    ydet[countdet] = yFi23a[j];
+                                    zdet[countdet] = 0.;
+                                    qdet[countdet] = qTofd3ls[i1];//qFi23a[j];
+                                    tdet[countdet] = tTofd3ls[i1] - timeFi23a[j];
+                                    countdet++;
+
+                                    detector[countdet] = fi23al;
+                                    xdet[countdet] = xFi23a[j];
+                                    ydet[countdet] = yFi23a[j];
+                                    zdet[countdet] = 0.;
+                                    qdet[countdet] = qTofd3ls[i1];//qFi23a[j];
+                                    tdet[countdet] = tTofd3ls[i1] - timeFi23a[j];
+                                    countdet++;
+                                    fFi23a[j] = true;
+                                }
+                            }
+                        }
+                    }
+                    for (Int_t j = 0; j < mult23b; j++)
+                    {
+                        // Double_t x30 = 6.98386 * xFi23b[j] * 100. - 27.39897;
+                        // if (abs(xFi30[i] * 100. - x30) < dx2 && xFi30[i] > -100 && xFi23b[j] > -100)
+
+                        fh_tofdleft_vs_Fib23b->Fill(yFi23b[j] * 100., yTofd3ls[i1] * 100.);
+                        fh_Fib30_vs_Fib23b_dx->Fill(yFi23b[j] * 100., yFi30[i] * 100. - yFi23b[j] * 100.);
+                        fh_Fib30_vs_Fib23b_dt->Fill(yFi23b[j] * 100., timeFi30[i] - timeFi23b[j]);
+
+                        tempFi23bl = false;
+                        // if (fSimu)
+                        //  tempFi23bl = true;
+                        // for v2-v7 25 -> 60
+                        if ((fSimu && abs(tTofd3ls[i1] - timeFi23b[j]) < 50. &&
+                             abs(timeFi30[i] - timeFi23b[j]) < 50.) ||
+                            (!fSimu && (tTofd3ls[i1] - timeFi23b[j]) < 35. && (tTofd3ls[i1] - timeFi23b[j]) > -30. &&
+                             abs(timeFi30[i] - timeFi23b[j]) < (dtft + 2.)))
+                            tempFi23bl = true;
+
+                        Double_t ycheck = 7.6358668 * yFi23b[j] * 100. - 0.0817257;
+
+                        if (debug_fibcut)
+                        {
+                            cout << "Before Tofd vs fi23b: " << endl;
+                            cout << "Tofd3l: " << yTofd3ls[i1] * 100 << "; " << qTofd3ls[i1] << ", " << endl;
+                            cout << "Fib23b: " << yFi23b[j] * 100. << endl;
+                            cout << "ycheck3:" << ycheck << ", " << abs(yTofd3ls[i1] * 100. - ycheck) << endl;
+                        }
+                        // commented for v2-v8
+                        if (fPairs && std::abs(yTofd3ls[i1] * 100. - ycheck) > dytofdfib23b)
+                            continue;
+
+                        if ((!fPairs) ||
+                            (fPairs && tempFi23bl)) //(fPairs && abs(yFi23b[j] * 100.) > 0.26 && tempFi23bl))
+                        {
+                            fh_tofdleft_vs_Fib23b_ac->Fill(yFi23b[j] * 100., yTofd3ls[i1] * 100.);
+                            fh_Fib30_vs_Fib23b_dx_ac->Fill(yFi23b[j] * 100., yFi30[i] * 100. - yFi23b[j] * 100.);
+
+                            fh_Fib_Time_ac[fi23b]->Fill(yFi23b[j] * 100., timeFi23b[j]);
+                            fh_xy_Fib_ac[fi23b]->Fill(xFi23b[j] * 100., yFi23b[j] * 100.);
+                            fh_ToT_Fib_ac[fi23b]->Fill(yFi23b[j] * 100., qFi23b[j]);
+                            fh_Fibs_vs_Tofd_ac[fi23b]->Fill(yTofd3ls[i1] * 100., yFi23b[j] * 100.);
+                            fh_Fib_ToF_ac[fi23b]->Fill(yFi23b[j] * 100., tTofd3ls[i1] - timeFi23b[j]);
+                            fh_Fib23b_vs_Fib3X_tot->Fill(qFi23b[j], qFi30[i]);
+                            fh_Fib_ToF_vs_Qtofd[fi23b]->Fill(qTofd3ls[i1], tTofd3ls[i1] - timeFi23b[j]);
+
+                            if (debug_fibcut)
+                                cout << "Fib23b after fi30 cuts: " << j << " y: " << yFi23b[j] << " q: " << qFi23b[j]
+                                     << endl;
+
+                            cond6 = kTRUE;
+                            if (debug_fibcut)
+                                cout << "cond6" << endl;
+
+                            if (!maxWerte)
+                            {
+                                if (!fFi23b[j])
+                                {
+                                    detector[countdet] = fi23b;
+                                    xdet[countdet] = xFi23b[j];
+                                    ydet[countdet] = yFi23b[j];
+                                    zdet[countdet] = 0.;
+                                    qdet[countdet] = qTofd3ls[i1];//qFi23b[j];
+                                    tdet[countdet] = tTofd3ls[i1] - timeFi23b[j];
+                                    countdet++;
+                                    fFi23b[j] = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            
             }
         }
 
@@ -4528,7 +5134,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
 
         Bool_t temp_cond = false;
 
-        if (fPairs && !fibCuts && (mult30 + mult32) != 1 && (mult31 + mult33) != 1 && mult23a > 1 && mult23b > 1)
+        if (fPairs && !fibCorrel && (mult30 + mult32) != 1 && (mult31 + mult33) != 1 && mult23a > 1 && mult23b > 1)
             temp_cond = true;
 
         if (debug_write)
@@ -4536,17 +5142,16 @@ void R3BPreTrackS494::Exec(Option_t* option)
                  << ", (mult31 + mult33): " << (mult31 + mult33) << ", mult23a && mult23b :" << mult23a << " && "
                  << mult23b << endl;
 
-        //         if (fPairs &&  fibCuts && (mult30 + mult32) != 1 && (mult31 + mult33) != 1 && mult23a > 1 && mult23b
-        //         > 1 &&
-        //             ((cond1 && cond2 && cond3) || (cond4 && cond5 && cond6))) temp_cond = true;
+        if (fPairs &&  fibCorrel && ((cond1 && cond2 && cond3) || (cond4 && cond5 && cond6))) 
+        temp_cond = true;
 
-        if (fPairs && fibCuts && (mult30 + mult32) != 1 && (mult31 + mult33) != 1)
+       // if (fPairs && fibCorrel && (mult30 + mult32) != 1 && (mult31 + mult33) != 1 )
+        //  temp_cond = true;
+
+        if (!fPairs && !fibCorrel && maxWerte && ((maxWertFi30 && maxWertFi32) || (maxWertFi31 && maxWertFi33)))
             temp_cond = true;
 
-        if (!fPairs && !fibCuts && maxWerte && ((maxWertFi30 && maxWertFi32) || (maxWertFi31 && maxWertFi33)))
-            temp_cond = true;
-
-        if (!fPairs && fibCuts && maxWerte && ((maxWertFi30 && maxWertFi32) || (maxWertFi31 && maxWertFi33)) &&
+        if (!fPairs && fibCorrel && maxWerte && ((maxWertFi30 && maxWertFi32) || (maxWertFi31 && maxWertFi33)) &&
             ((cond1 && cond2 && cond3) || (cond4 && cond5 && cond6)))
             temp_cond = true;
 
@@ -4912,6 +5517,7 @@ void R3BPreTrackS494::Exec(Option_t* option)
             Bool_t bar24plane2 = false;
             Bool_t bar21plane2 = false;
             Bool_t edgetofd = false;
+             
             for (Int_t i = 0; i < countdet; i++)
             {
                 if (debug_write)
@@ -4995,322 +5601,326 @@ void R3BPreTrackS494::Exec(Option_t* option)
                 }
                 ncount[detector[i]] += 1;
             }
-            // Combine plane 2 (tofd) and plane 3 (tofi)
+            
             Double_t qdiff = 100, xdiff = 100.;
-            Bool_t checktof = false;
+			Bool_t checktof = false;
+			Bool_t tofd11used[ncounttemp11];
+            // Combine plane 2 (tofd) and plane 3 (tofi)
+    //        if(!fSimu){    // To be removed once Tofi included in simu 
+				
+				for (Int_t iw8 = 0; iw8 < ncounttemp11; iw8++)
+				{
+					tofd11used[iw8] = false;
+				}
 
-            Bool_t tofd11used[ncounttemp11];
-            for (Int_t iw8 = 0; iw8 < ncounttemp11; iw8++)
-            {
-                tofd11used[iw8] = false;
-            }
+				if (debug_write)
+				{
+					if (ncounttemp11 > 0 || ncounttemp10 > 0)
+						checktof = true;
+					if (ncounttemp11 < 1 && bar24plane2)
+						checktof = true;
+				}
 
-            if (debug_write)
-            {
-                if (ncounttemp11 > 0 || ncounttemp10 > 0)
-                    checktof = true;
-                if (ncounttemp11 < 1 && bar24plane2)
-                    checktof = true;
-            }
+				if (checktof && debug_write)
+				{
+					cout << "******************************************" << endl;
 
-            if (checktof && debug_write)
-            {
-                cout << "******************************************" << endl;
+					for (Int_t iw8 = 0; iw8 < ncounttemp7; iw8++)
+					{
+						cout << "Before change det7: " << xtofdtemp7[iw8] * 100. << "; " << ytofdtemp7[iw8] * 100. << " "
+							 << qtofdtemp7[iw8] << endl;
+					}
+					for (Int_t iw8 = 0; iw8 < ncounttemp9; iw8++)
+					{
+						cout << "Before change det9: " << xtofdtemp9[iw8] * 100. << "; " << ytofdtemp9[iw8] * 100. << " "
+							 << qtofdtemp9[iw8] << endl;
+					}
+					for (Int_t iw8 = 0; iw8 < ncounttemp11; iw8++)
+					{
+						cout << "Before change det11: " << xtofdtemp11[iw8] * 100. << "; " << ytofdtemp11[iw8] * 100. << " "
+							 << qtofdtemp11[iw8] << endl;
+					}
+				}
 
-                for (Int_t iw8 = 0; iw8 < ncounttemp7; iw8++)
-                {
-                    cout << "Before change det7: " << xtofdtemp7[iw8] * 100. << "; " << ytofdtemp7[iw8] * 100. << " "
-                         << qtofdtemp7[iw8] << endl;
-                }
-                for (Int_t iw8 = 0; iw8 < ncounttemp9; iw8++)
-                {
-                    cout << "Before change det9: " << xtofdtemp9[iw8] * 100. << "; " << ytofdtemp9[iw8] * 100. << " "
-                         << qtofdtemp9[iw8] << endl;
-                }
-                for (Int_t iw8 = 0; iw8 < ncounttemp11; iw8++)
-                {
-                    cout << "Before change det11: " << xtofdtemp11[iw8] * 100. << "; " << ytofdtemp11[iw8] * 100. << " "
-                         << qtofdtemp11[iw8] << endl;
-                }
-            }
+				if (ncounttemp9 < 1 &&
+					ncounttemp11 > 0) // trying to recover hits "lost" in bar 24 due to high counting rate
+				{
+					ncounttemp9 = 0;
+					for (Int_t iw11 = 0; iw11 < ncounttemp11; iw11++)
+					{
+						if (checktof)
+							cout << "First select in: " << xtofdtemp9[ncounttemp9] * 100 << ", " << xtofdtemp11[iw11] * 100
+								 << endl;
+						xtofdtemp9[ncounttemp9] = xtofdtemp11[iw11];
+						ytofdtemp9[ncounttemp9] = ytofdtemp11[iw11];
+						qtofdtemp9[ncounttemp9] = qtofdtemp11[iw11];
+						ttofdtemp9[ncounttemp9] = ttofdtemp11[iw11];
+						ncounttemp9++;
+						if (checktof)
+							cout << "First select: " << ncounttemp11 << ", " << ncounttemp9 << ", "
+								 << xtofdtemp9[ncounttemp9 - 1] * 100 << ", " << qtofdtemp9[ncounttemp9 - 1] << endl;
+					}
+				}
+				else if (ncounttemp9 > 0)
+				{
+					for (Int_t iw9 = 0; iw9 < ncounttemp9; iw9++)
+					{
+						if (xtofdtemp9[iw9] * 100. > 2.74 && xtofdtemp9[iw9] * 100. < 5.48) // plane 2, bar 24
+						{
+							if (ncounttemp11 == 0) // no corresponding hit in plane 3, ignore bar 24
+							{
+								if (checktof)
+									cout << "Second select in: " << xtofdtemp9[iw9] * 100 << ", event num: " << fNEvents
+										 << endl;
+								qtofdtemp9[iw9] = 0;
+								xtofdtemp9[iw9] = -1000;
+								ytofdtemp9[iw9] = -1000;
 
-            if (ncounttemp9 < 1 &&
-                ncounttemp11 > 0) // trying to recover hits "lost" in bar 24 due to high counting rate
-            {
-                ncounttemp9 = 0;
-                for (Int_t iw11 = 0; iw11 < ncounttemp11; iw11++)
-                {
-                    if (checktof)
-                        cout << "First select in: " << xtofdtemp9[ncounttemp9] * 100 << ", " << xtofdtemp11[iw11] * 100
-                             << endl;
-                    xtofdtemp9[ncounttemp9] = xtofdtemp11[iw11];
-                    ytofdtemp9[ncounttemp9] = ytofdtemp11[iw11];
-                    qtofdtemp9[ncounttemp9] = qtofdtemp11[iw11];
-                    ttofdtemp9[ncounttemp9] = ttofdtemp11[iw11];
-                    ncounttemp9++;
-                    if (checktof)
-                        cout << "First select: " << ncounttemp11 << ", " << ncounttemp9 << ", "
-                             << xtofdtemp9[ncounttemp9 - 1] * 100 << ", " << qtofdtemp9[ncounttemp9 - 1] << endl;
-                }
-            }
-            else if (ncounttemp9 > 0)
-            {
-                for (Int_t iw9 = 0; iw9 < ncounttemp9; iw9++)
-                {
-                    if (xtofdtemp9[iw9] * 100. > 2.74 && xtofdtemp9[iw9] * 100. < 5.48) // plane 2, bar 24
-                    {
-                        if (ncounttemp11 == 0) // no corresponding hit in plane 3, ignore bar 24
-                        {
-                            if (checktof)
-                                cout << "Second select in: " << xtofdtemp9[iw9] * 100 << ", event num: " << fNEvents
-                                     << endl;
-                            qtofdtemp9[iw9] = 0;
-                            xtofdtemp9[iw9] = -1000;
-                            ytofdtemp9[iw9] = -1000;
+								if (checktof)
+									cout << "Second select: " << ncounttemp11 << ", " << ncounttemp9 << ", "
+										 << xtofdtemp9[ncounttemp9] * 100 << ", " << qtofdtemp9[ncounttemp9] << endl;
+							}
+							for (Int_t iw11 = 0; iw11 < ncounttemp11; iw11++)
+							{
+								qdiff = std::abs(qtofdtemp11[iw11] - qtofdtemp9[iw9]);
+								xdiff = std::abs(xtofdtemp11[iw11] - xtofdtemp9[iw9]) * 100.;
+								if (checktof)
+									cout << "3rd sel, xdiff, qdiff: " << ncounttemp9 << "; " << ncounttemp11 << "; "
+										 << qdiff << ", " << xdiff << ", " << tofd11used[iw11] << endl;
+								if (checktof)
+									cout << "Third select first: " << iw9 << "; " << iw11 << ", " << xtofdtemp9[iw9] * 100
+										 << ", " << xtofdtemp11[iw11] * 100 << " " << qtofdtemp9[iw9] << ", "
+										 << qtofdtemp11[iw11] << endl;
+								if (!tofd11used[iw11])
+								{
+									if (xdiff < 1.38)
+									{
+										if (checktof)
+											cout << "Third select in: " << xtofdtemp9[iw9] * 100 << ", "
+												 << xtofdtemp11[iw11] * 100 << " " << qtofdtemp9[iw9] << ", "
+												 << qtofdtemp11[iw11] << endl;
+										qtofdtemp9[iw9] = qtofdtemp11[iw11];
+										xtofdtemp9[iw9] = xtofdtemp11[iw11];
+										ytofdtemp9[iw9] = ytofdtemp11[iw11];
+										tofd11used[iw11] = true;
+										if (checktof)
+											cout << "Third select: " << ncounttemp11 << ", " << ncounttemp9 << ", "
+												 << xtofdtemp9[iw9] * 100 << ", " << qtofdtemp9[iw9] << endl;
+									}
+									else
+									{
+										if (checktof)
+											cout << "Fourth select in: " << xtofdtemp9[iw9] * 100 << ", "
+												 << xtofdtemp11[iw11] * 100 << " " << qtofdtemp9[iw9] << ", "
+												 << qtofdtemp11[iw11] << endl;
+										qtofdtemp9[iw9] = 0;
+										xtofdtemp9[iw9] = -1000;
+										ytofdtemp9[iw9] = -1000;
+										tofd11used[iw11] = true;
+										if (checktof)
+											cout << "Fourth select: " << ncounttemp11 << ", " << ncounttemp9 << ", "
+												 << xtofdtemp9[ncounttemp9] * 100 << ", " << qtofdtemp9[ncounttemp9]
+												 << endl;
+									}
+								}
+							}
+						}
 
-                            if (checktof)
-                                cout << "Second select: " << ncounttemp11 << ", " << ncounttemp9 << ", "
-                                     << xtofdtemp9[ncounttemp9] * 100 << ", " << qtofdtemp9[ncounttemp9] << endl;
-                        }
-                        for (Int_t iw11 = 0; iw11 < ncounttemp11; iw11++)
-                        {
-                            qdiff = std::abs(qtofdtemp11[iw11] - qtofdtemp9[iw9]);
-                            xdiff = std::abs(xtofdtemp11[iw11] - xtofdtemp9[iw9]) * 100.;
-                            if (checktof)
-                                cout << "3rd sel, xdiff, qdiff: " << ncounttemp9 << "; " << ncounttemp11 << "; "
-                                     << qdiff << ", " << xdiff << ", " << tofd11used[iw11] << endl;
-                            if (checktof)
-                                cout << "Third select first: " << iw9 << "; " << iw11 << ", " << xtofdtemp9[iw9] * 100
-                                     << ", " << xtofdtemp11[iw11] * 100 << " " << qtofdtemp9[iw9] << ", "
-                                     << qtofdtemp11[iw11] << endl;
-                            if (!tofd11used[iw11])
-                            {
-                                if (xdiff < 1.38)
-                                {
-                                    if (checktof)
-                                        cout << "Third select in: " << xtofdtemp9[iw9] * 100 << ", "
-                                             << xtofdtemp11[iw11] * 100 << " " << qtofdtemp9[iw9] << ", "
-                                             << qtofdtemp11[iw11] << endl;
-                                    qtofdtemp9[iw9] = qtofdtemp11[iw11];
-                                    xtofdtemp9[iw9] = xtofdtemp11[iw11];
-                                    ytofdtemp9[iw9] = ytofdtemp11[iw11];
-                                    tofd11used[iw11] = true;
-                                    if (checktof)
-                                        cout << "Third select: " << ncounttemp11 << ", " << ncounttemp9 << ", "
-                                             << xtofdtemp9[iw9] * 100 << ", " << qtofdtemp9[iw9] << endl;
-                                }
-                                else
-                                {
-                                    if (checktof)
-                                        cout << "Fourth select in: " << xtofdtemp9[iw9] * 100 << ", "
-                                             << xtofdtemp11[iw11] * 100 << " " << qtofdtemp9[iw9] << ", "
-                                             << qtofdtemp11[iw11] << endl;
-                                    qtofdtemp9[iw9] = 0;
-                                    xtofdtemp9[iw9] = -1000;
-                                    ytofdtemp9[iw9] = -1000;
-                                    tofd11used[iw11] = true;
-                                    if (checktof)
-                                        cout << "Fourth select: " << ncounttemp11 << ", " << ncounttemp9 << ", "
-                                             << xtofdtemp9[ncounttemp9] * 100 << ", " << qtofdtemp9[ncounttemp9]
-                                             << endl;
-                                }
-                            }
-                        }
-                    }
+						if (xtofdtemp9[iw9] * 100. > 5.48 && !bar24plane2) // plane 2, bar 25
+						{
+							for (Int_t iw11 = 0; iw11 < ncounttemp11; iw11++)
+							{
+								qdiff = std::abs(qtofdtemp11[iw11] - qtofdtemp9[iw9]);
+								xdiff = std::abs(xtofdtemp11[iw11] - xtofdtemp9[iw9]) * 100.;
+								if (checktof && debug_write)
+									cout << "Fifth select in: " << xtofdtemp9[iw9] * 100 << ", " << xtofdtemp11[iw11] * 100
+										 << " " << qtofdtemp9[iw9] << ", " << qtofdtemp11[iw11] << endl;
+								if (qdiff < 1.5 && xdiff < 1.38 && !tofd11used[iw11])
+								{
+									xtofdtemp9[iw9] = (xtofdtemp11[iw11] + xtofdtemp9[iw9]) / 2.;
+									tofd11used[iw11] = true;
 
-                    if (xtofdtemp9[iw9] * 100. > 5.48 && !bar24plane2) // plane 2, bar 25
-                    {
-                        for (Int_t iw11 = 0; iw11 < ncounttemp11; iw11++)
-                        {
-                            qdiff = std::abs(qtofdtemp11[iw11] - qtofdtemp9[iw9]);
-                            xdiff = std::abs(xtofdtemp11[iw11] - xtofdtemp9[iw9]) * 100.;
-                            if (checktof && debug_write)
-                                cout << "Fifth select in: " << xtofdtemp9[iw9] * 100 << ", " << xtofdtemp11[iw11] * 100
-                                     << " " << qtofdtemp9[iw9] << ", " << qtofdtemp11[iw11] << endl;
-                            if (qdiff < 1.5 && xdiff < 1.38 && !tofd11used[iw11])
-                            {
-                                xtofdtemp9[iw9] = (xtofdtemp11[iw11] + xtofdtemp9[iw9]) / 2.;
-                                tofd11used[iw11] = true;
+									if (checktof && debug_write)
+										cout << "Fifth select: " << ncounttemp11 << ", " << ncounttemp9 << ", "
+											 << xtofdtemp9[iw9] * 100 << ", " << qtofdtemp9[iw9] << endl;
+								}
+								if (xtofdtemp11[iw11] * 100 < 5.54 && !tofd11used[iw11])
+								{
+									xtofdtemp9[ncounttemp9] = xtofdtemp11[iw11];
+									ytofdtemp9[ncounttemp9] = ytofdtemp11[iw11];
+									qtofdtemp9[ncounttemp9] = qtofdtemp11[iw11];
+									ttofdtemp9[ncounttemp9] = ttofdtemp11[iw11];
+									tofd11used[iw11] = true;
 
-                                if (checktof && debug_write)
-                                    cout << "Fifth select: " << ncounttemp11 << ", " << ncounttemp9 << ", "
-                                         << xtofdtemp9[iw9] * 100 << ", " << qtofdtemp9[iw9] << endl;
-                            }
-                            if (xtofdtemp11[iw11] * 100 < 5.54 && !tofd11used[iw11])
-                            {
-                                xtofdtemp9[ncounttemp9] = xtofdtemp11[iw11];
-                                ytofdtemp9[ncounttemp9] = ytofdtemp11[iw11];
-                                qtofdtemp9[ncounttemp9] = qtofdtemp11[iw11];
-                                ttofdtemp9[ncounttemp9] = ttofdtemp11[iw11];
-                                tofd11used[iw11] = true;
+									if (checktof && debug_write)
+										cout << "Fifth select: " << ncounttemp11 << ", " << ncounttemp9 << ", "
+											 << xtofdtemp9[ncounttemp9] * 100 << ", " << qtofdtemp9[ncounttemp9] << endl;
+									ncounttemp9++;
+								}
+							}
+						}
+					}
+				}
 
-                                if (checktof && debug_write)
-                                    cout << "Fifth select: " << ncounttemp11 << ", " << ncounttemp9 << ", "
-                                         << xtofdtemp9[ncounttemp9] * 100 << ", " << qtofdtemp9[ncounttemp9] << endl;
-                                ncounttemp9++;
-                            }
-                        }
-                    }
-                }
-            }
+				for (Int_t iw9 = 0; iw9 < ncounttemp9; iw9++)
+				{
+					if (xtofdtemp9[iw9] * 100. == 4.11)
+					{
+						xtofdtemp9[iw9] = -1000;
+						ytofdtemp9[iw9] = -1000;
+						qtofdtemp9[iw9] = 0;
+					}
+				}
 
-            for (Int_t iw9 = 0; iw9 < ncounttemp9; iw9++)
-            {
-                if (xtofdtemp9[iw9] * 100. == 4.11)
-                {
-                    xtofdtemp9[iw9] = -1000;
-                    ytofdtemp9[iw9] = -1000;
-                    qtofdtemp9[iw9] = 0;
-                }
-            }
+				Int_t imem = 0;
+				Bool_t wo9[ncounttemp9];
+				for (Int_t iw9 = 0; iw9 < ncounttemp9; iw9++)
+				{
+					wo9[iw9] = true;
+					if (qtofdtemp9[iw9] < 1)
+					{
+						wo9[iw9] = false;
+					}
+				}
+				for (Int_t iw9 = 0; iw9 < ncounttemp9; iw9++)
+				{
+					if (checktof)
+						cout << "reordering 1: " << iw9 << "; " << wo9[iw9] << ", " << xtofdtemp9[iw9] << endl;
+					if (wo9[iw9])
+					{
+						xtofdtemp9[imem] = xtofdtemp9[iw9];
+						ytofdtemp9[imem] = ytofdtemp9[iw9];
+						qtofdtemp9[imem] = qtofdtemp9[iw9];
+						ttofdtemp9[imem] = ttofdtemp9[iw9];
+						if (checktof)
+							cout << "reordering 2: " << imem << ", " << iw9 << "; " << wo9[iw9] << ", "
+								 << ", " << xtofdtemp9[imem] << ", " << xtofdtemp9[iw9] << endl;
+						imem++;
+					}
+				}
 
-            Int_t imem = 0;
-            Bool_t wo9[ncounttemp9];
-            for (Int_t iw9 = 0; iw9 < ncounttemp9; iw9++)
-            {
-                wo9[iw9] = true;
-                if (qtofdtemp9[iw9] < 1)
-                {
-                    wo9[iw9] = false;
-                }
-            }
-            for (Int_t iw9 = 0; iw9 < ncounttemp9; iw9++)
-            {
-                if (checktof)
-                    cout << "reordering 1: " << iw9 << "; " << wo9[iw9] << ", " << xtofdtemp9[iw9] << endl;
-                if (wo9[iw9])
-                {
-                    xtofdtemp9[imem] = xtofdtemp9[iw9];
-                    ytofdtemp9[imem] = ytofdtemp9[iw9];
-                    qtofdtemp9[imem] = qtofdtemp9[iw9];
-                    ttofdtemp9[imem] = ttofdtemp9[iw9];
-                    if (checktof)
-                        cout << "reordering 2: " << imem << ", " << iw9 << "; " << wo9[iw9] << ", "
-                             << ", " << xtofdtemp9[imem] << ", " << xtofdtemp9[iw9] << endl;
-                    imem++;
-                }
-            }
+				ncounttemp9 = imem;
 
-            ncounttemp9 = imem;
+				if (checktof)
+				{
+					for (Int_t iw8 = 0; iw8 < ncounttemp7; iw8++)
+					{
+						cout << "After change det7: " << xtofdtemp7[iw8] * 100. << "; " << ytofdtemp7[iw8] * 100. << " "
+							 << qtofdtemp7[iw8] << endl;
+					}
+					for (Int_t iw8 = 0; iw8 < ncounttemp9; iw8++)
+					{
+						cout << "After change det9: " << xtofdtemp9[iw8] * 100. << "; " << ytofdtemp9[iw8] * 100. << " "
+							 << qtofdtemp9[iw8] << endl;
+					}
+					for (Int_t iw8 = 0; iw8 < ncounttemp11; iw8++)
+					{
+						cout << "After change det11: " << xtofdtemp11[iw8] * 100. << "; " << ytofdtemp11[iw8] * 100. << " "
+							 << qtofdtemp11[iw8] << endl;
+					}
+				}
 
-            if (checktof)
-            {
-                for (Int_t iw8 = 0; iw8 < ncounttemp7; iw8++)
-                {
-                    cout << "After change det7: " << xtofdtemp7[iw8] * 100. << "; " << ytofdtemp7[iw8] * 100. << " "
-                         << qtofdtemp7[iw8] << endl;
-                }
-                for (Int_t iw8 = 0; iw8 < ncounttemp9; iw8++)
-                {
-                    cout << "After change det9: " << xtofdtemp9[iw8] * 100. << "; " << ytofdtemp9[iw8] * 100. << " "
-                         << qtofdtemp9[iw8] << endl;
-                }
-                for (Int_t iw8 = 0; iw8 < ncounttemp11; iw8++)
-                {
-                    cout << "After change det11: " << xtofdtemp11[iw8] * 100. << "; " << ytofdtemp11[iw8] * 100. << " "
-                         << qtofdtemp11[iw8] << endl;
-                }
-            }
+				if (checktof && debug_write)
+				{
+					for (Int_t iw8 = 0; iw8 < ncounttemp6; iw8++)
+					{
+						cout << "Before change det6: " << xtofdtemp6[iw8] * 100. << "; " << ytofdtemp6[iw8] * 100. << " "
+							 << qtofdtemp6[iw8] << endl;
+					}
+					for (Int_t iw8 = 0; iw8 < ncounttemp8; iw8++)
+					{
+						cout << "Before change det8: " << xtofdtemp8[iw8] * 100. << "; " << ytofdtemp8[iw8] * 100. << " "
+							 << qtofdtemp8[iw8] << endl;
+					}
+					for (Int_t iw8 = 0; iw8 < ncounttemp10; iw8++)
+					{
+						cout << "Before change det10: " << xtofdtemp10[iw8] * 100. << "; " << ytofdtemp10[iw8] * 100. << " "
+							 << qtofdtemp10[iw8] << endl;
+					}
+				}
+				Bool_t tof10used[ncounttemp10];
+				for (Int_t i = 0; i < ncounttemp10; i++)
+				{
+					tof10used[i] = false;
+				}
+				if (ncounttemp10 > 0 && ncounttemp8 < 1)
+				{
+					for (Int_t iw10 = 0; iw10 < ncounttemp10; iw10++)
+					{
+						xtofdtemp8[ncounttemp8] = xtofdtemp10[iw10];
+						ytofdtemp8[ncounttemp8] = ytofdtemp10[iw10];
+						qtofdtemp8[ncounttemp8] = qtofdtemp10[iw10];
+						ttofdtemp8[ncounttemp8] = ttofdtemp10[iw10];
+						ncounttemp8++;
+					}
+				}
+				else if (ncounttemp8 > 0)
+				{
+					for (Int_t iw8 = 0; iw8 < ncounttemp8; iw8++)
+					{
+						if (xtofdtemp8[iw8] * 100. < -2.74 && xtofdtemp8[iw8] * 100. > -5.48) // bar 21 plane 2
+						{
+							if (ncounttemp10 == ncounttemp8 - 1 && ncounttemp6 == ncounttemp8 - 1)
+								xtofdtemp8[iw8] = -3.71 / 100.;
 
-            if (checktof && debug_write)
-            {
-                for (Int_t iw8 = 0; iw8 < ncounttemp6; iw8++)
-                {
-                    cout << "Before change det6: " << xtofdtemp6[iw8] * 100. << "; " << ytofdtemp6[iw8] * 100. << " "
-                         << qtofdtemp6[iw8] << endl;
-                }
-                for (Int_t iw8 = 0; iw8 < ncounttemp8; iw8++)
-                {
-                    cout << "Before change det8: " << xtofdtemp8[iw8] * 100. << "; " << ytofdtemp8[iw8] * 100. << " "
-                         << qtofdtemp8[iw8] << endl;
-                }
-                for (Int_t iw8 = 0; iw8 < ncounttemp10; iw8++)
-                {
-                    cout << "Before change det10: " << xtofdtemp10[iw8] * 100. << "; " << ytofdtemp10[iw8] * 100. << " "
-                         << qtofdtemp10[iw8] << endl;
-                }
-            }
-            Bool_t tof10used[ncounttemp10];
-            for (Int_t i = 0; i < ncounttemp10; i++)
-            {
-                tof10used[i] = false;
-            }
-            if (ncounttemp10 > 0 && ncounttemp8 < 1)
-            {
-                for (Int_t iw10 = 0; iw10 < ncounttemp10; iw10++)
-                {
-                    xtofdtemp8[ncounttemp8] = xtofdtemp10[iw10];
-                    ytofdtemp8[ncounttemp8] = ytofdtemp10[iw10];
-                    qtofdtemp8[ncounttemp8] = qtofdtemp10[iw10];
-                    ttofdtemp8[ncounttemp8] = ttofdtemp10[iw10];
-                    ncounttemp8++;
-                }
-            }
-            else if (ncounttemp8 > 0)
-            {
-                for (Int_t iw8 = 0; iw8 < ncounttemp8; iw8++)
-                {
-                    if (xtofdtemp8[iw8] * 100. < -2.74 && xtofdtemp8[iw8] * 100. > -5.48) // bar 21 plane 2
-                    {
-                        if (ncounttemp10 == ncounttemp8 - 1 && ncounttemp6 == ncounttemp8 - 1)
-                            xtofdtemp8[iw8] = -3.71 / 100.;
+							for (Int_t iw10 = 0; iw10 < ncounttemp10; iw10++)
+							{
+								qdiff = std::abs(qtofdtemp10[iw10] - qtofdtemp8[iw8]);
+								xdiff = std::abs(xtofdtemp10[iw10] - xtofdtemp8[iw8]) * 100;
 
-                        for (Int_t iw10 = 0; iw10 < ncounttemp10; iw10++)
-                        {
-                            qdiff = std::abs(qtofdtemp10[iw10] - qtofdtemp8[iw8]);
-                            xdiff = std::abs(xtofdtemp10[iw10] - xtofdtemp8[iw8]) * 100;
+								if (qdiff < 1 && xdiff < 1.8 && !tof10used[iw10])
+								{
+									xtofdtemp8[iw8] = (xtofdtemp8[iw8] + xtofdtemp10[iw10]) / 2.;
+									tof10used[iw10] = true;
+								}
+							}
+						}
+						if (xtofdtemp8[iw8] * 100. < -5.49 && xtofdtemp8[iw8] * 100. > -8.21) // bar 20 plane 2
+						{
+							for (Int_t iw10 = 0; iw10 < ncounttemp10; iw10++)
+							{
+								qdiff = std::abs(qtofdtemp10[iw10] - qtofdtemp8[iw8]);
+								xdiff = std::abs(xtofdtemp10[iw10] - xtofdtemp8[iw8]) * 100;
 
-                            if (qdiff < 1 && xdiff < 1.8 && !tof10used[iw10])
-                            {
-                                xtofdtemp8[iw8] = (xtofdtemp8[iw8] + xtofdtemp10[iw10]) / 2.;
-                                tof10used[iw10] = true;
-                            }
-                        }
-                    }
-                    if (xtofdtemp8[iw8] * 100. < -5.49 && xtofdtemp8[iw8] * 100. > -8.21) // bar 20 plane 2
-                    {
-                        for (Int_t iw10 = 0; iw10 < ncounttemp10; iw10++)
-                        {
-                            qdiff = std::abs(qtofdtemp10[iw10] - qtofdtemp8[iw8]);
-                            xdiff = std::abs(xtofdtemp10[iw10] - xtofdtemp8[iw8]) * 100;
+								if (qdiff < 1 && xdiff < 1.38 && !tof10used[iw10])
+								{
+									xtofdtemp8[iw8] = (xtofdtemp8[iw8] + xtofdtemp10[iw10]) / 2.;
+									tof10used[iw10] = true;
+								}
+								if (!bar21plane2 && !tof10used[iw10])
+								{
+									xtofdtemp8[ncounttemp8] = xtofdtemp10[iw10];
+									ytofdtemp8[ncounttemp8] = ytofdtemp10[iw10];
+									qtofdtemp8[ncounttemp8] = qtofdtemp10[iw10];
+									ttofdtemp8[ncounttemp8] = ttofdtemp10[iw10];
+									tof10used[iw10] = true;
+									ncounttemp8++;
+								}
+							}
+						}
+					}
+				}
 
-                            if (qdiff < 1 && xdiff < 1.38 && !tof10used[iw10])
-                            {
-                                xtofdtemp8[iw8] = (xtofdtemp8[iw8] + xtofdtemp10[iw10]) / 2.;
-                                tof10used[iw10] = true;
-                            }
-                            if (!bar21plane2 && !tof10used[iw10])
-                            {
-                                xtofdtemp8[ncounttemp8] = xtofdtemp10[iw10];
-                                ytofdtemp8[ncounttemp8] = ytofdtemp10[iw10];
-                                qtofdtemp8[ncounttemp8] = qtofdtemp10[iw10];
-                                ttofdtemp8[ncounttemp8] = ttofdtemp10[iw10];
-                                tof10used[iw10] = true;
-                                ncounttemp8++;
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (checktof && debug_write)
-            {
-                for (Int_t iw8 = 0; iw8 < ncounttemp6; iw8++)
-                {
-                    cout << "After change det6: " << xtofdtemp6[iw8] * 100. << "; " << ytofdtemp6[iw8] * 100. << " "
-                         << qtofdtemp6[iw8] << endl;
-                }
-                for (Int_t iw8 = 0; iw8 < ncounttemp8; iw8++)
-                {
-                    cout << "After change det8: " << xtofdtemp8[iw8] * 100. << "; " << ytofdtemp8[iw8] * 100. << " "
-                         << qtofdtemp8[iw8] << endl;
-                }
-                for (Int_t iw8 = 0; iw8 < ncounttemp10; iw8++)
-                {
-                    cout << "After change det10: " << xtofdtemp10[iw8] * 100. << "; " << ytofdtemp10[iw8] * 100. << " "
-                         << qtofdtemp10[iw8] << endl;
-                }
-            }
+				if (checktof && debug_write)
+				{
+					for (Int_t iw8 = 0; iw8 < ncounttemp6; iw8++)
+					{
+						cout << "After change det6: " << xtofdtemp6[iw8] * 100. << "; " << ytofdtemp6[iw8] * 100. << " "
+							 << qtofdtemp6[iw8] << endl;
+					}
+					for (Int_t iw8 = 0; iw8 < ncounttemp8; iw8++)
+					{
+						cout << "After change det8: " << xtofdtemp8[iw8] * 100. << "; " << ytofdtemp8[iw8] * 100. << " "
+							 << qtofdtemp8[iw8] << endl;
+					}
+					for (Int_t iw8 = 0; iw8 < ncounttemp10; iw8++)
+					{
+						cout << "After change det10: " << xtofdtemp10[iw8] * 100. << "; " << ytofdtemp10[iw8] * 100. << " "
+							 << qtofdtemp10[iw8] << endl;
+					}
+				}
+            
+   //         } // endi !fSimu
 
             for (Int_t iw8 = 0; iw8 < ncounttemp8; iw8++)
             {
@@ -5331,7 +5941,8 @@ void R3BPreTrackS494::Exec(Option_t* option)
             {
                 qsum7 += qtofdtemp7[iw8];
             }
-
+            
+		
             Bool_t goodQ = false;
             Bool_t goodQtofd = false;
             Int_t isumtofd = ncounttemp6 + ncounttemp7 + ncounttemp8 + ncounttemp9;
@@ -5341,10 +5952,10 @@ void R3BPreTrackS494::Exec(Option_t* option)
             ncount[8] = ncounttemp8;
             ncount[9] = ncounttemp9;
             if (debug_write)
-                cout << "Sum of Tofd charges after fibcuts: qsum6: " << qsum6 << ", qsum7: " << qsum7
+                cout << "Sum of Tofd charges after fibCorrel: qsum6: " << qsum6 << ", qsum7: " << qsum7
                      << ", qsum8: " << qsum8 << ", qsum9: " << qsum9 << ", total: " << Qsum << endl;
             if (debug_write)
-                cout << "Tofd counts after fibcuts: " << ncount[6] << "; " << ncount[7] << "; " << ncount[8] << ", "
+                cout << "Tofd counts after fibCorrel: " << ncount[6] << "; " << ncount[7] << "; " << ncount[8] << ", "
                      << ncount[9] << ", total: " << isumtofd << endl;
 
             if (isumtofd == 2 && Qsum == 8.)
@@ -5373,9 +5984,8 @@ void R3BPreTrackS494::Exec(Option_t* option)
                     Qsum33 += qdet[i];
             }
 
-            // for v3 commented  if (goodQtofd && Qsum30 == Qsum32 && Qsum31 == Qsum33 && (Qsum30 + Qsum32 + Qsum31 +
-            // Qsum33) > 15)
-            goodQ = true;
+             if (goodQtofd && Qsum30 == Qsum32 && Qsum31 == Qsum33 && (Qsum30 + Qsum32 + Qsum31 +
+             Qsum33) > 15) goodQ = true;
 
             if (debug_write && !goodQ)
                 cout << "!goodQ: "
@@ -5437,8 +6047,8 @@ void R3BPreTrackS494::Exec(Option_t* option)
 
             // Normal case
             if (!fidealData && goodQ && goodFi3X && ncount[0] > 1 && ncount[1] > 1 &&
-                ((!fibCuts && (mult30 + mult32) != 1 && (mult31 + mult33) != 1 && mult23a > 1 && mult23b > 1) ||
-                 (fibCuts && ((cond1 && cond2 && cond3) || (cond4 && cond5 && cond6)))))
+                ((!fibCorrel && (mult30 + mult32) != 1 && (mult31 + mult33) != 1 && mult23a > 1 && mult23b > 1) ||
+                 (fibCorrel && ((cond1 && cond2 && cond3) || (cond4 && cond5 && cond6)))))
                 goodEvent = true;
 
             if (debug_write && !fidealData)
@@ -5609,14 +6219,14 @@ void R3BPreTrackS494::Exec(Option_t* option)
                     }
                     else if (detector[i] == 0)
                     {
-                        cout << "fib23a  det before multcut:   " << detector[i] << ", count " << i
-                             << ", x: " << xdet[i] * 100. << ", y: " << ydet[i] * 100. << ", q: " << qdet[i] << endl;
+                      //  cout << "fib23a  det before multcut:   " << detector[i] << ", count " << i
+                         //    << ", x: " << xdet[i] * 100. << ", y: " << ydet[i] * 100. << ", q: " << qdet[i] << endl;
                         for (Int_t ii = 0; ii < 429; ii++)
                         {
                             if (xdet[i] * 100. >= xcounts_fi23a[ii] && xdet[i] * 100. < xcounts_fi23a[ii + 1])
                             {
-                                cout << "for this xfib: " << ncounts_fi23a[ii] << ", " << xcounts_fi23a[ii] << ", "
-                                     << xcounts_fi23a[ii + 1] << endl;
+                              //  cout << "for this xfib: " << ncounts_fi23a[ii] << ", " << xcounts_fi23a[ii] << ", "
+                                //     << xcounts_fi23a[ii + 1] << endl;
                             }
                         }
 
@@ -6524,9 +7134,10 @@ void R3BPreTrackS494::FinishTask()
     cout << "Number of single hits in Tofd:  " << Nevent_singles << endl;
     cout << "Number of hits with wrong Q:    " << Nevent_wrongcharge << endl;
     cout << "Events before fibs analysis:    " << hits1 << endl;
-    cout << "Hits before fibcorel:           " << Nhits_before_fibcor << endl;
+    cout << "Hits before fibcorrel:          " << Nhits_before_fibcor << endl;
+    cout << "Hits before fibcor with mult cut: " << Nhits_before_fibcor_cut << endl;
     cout << "Hits after fibcorel:            " << Nhits_after_fibcor << endl;
-    cout << "Events after fibcorel:          " << Neventafterfibcor << endl;
+    cout << "Events after fibcorel with mult cut: " << Neventafterfibcor << endl;
     //    cout << "Events before goodQ:            " << fNeventpair <<endl;
     cout << "Events with goodQtofd:          " << Nevent_goodQtofd << endl;
     cout << "Events with goodQ:              " << Nevent_goodQ << endl;

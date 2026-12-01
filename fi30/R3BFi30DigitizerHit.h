@@ -33,7 +33,7 @@ class R3BFi30DigitizerHit : public FairTask
     /** Default constructor **/
     R3BFi30DigitizerHit();
 
-    R3BFi30DigitizerHit(Double_t esigma, Double_t tsigma, Double_t xsigma, Double_t ysigma, Int_t qoption);
+    R3BFi30DigitizerHit(Double_t esigma, Double_t tsigma, Double_t xsigma, Double_t ysigma);
 
     /** Destructor **/
     ~R3BFi30DigitizerHit();
@@ -66,7 +66,6 @@ class R3BFi30DigitizerHit : public FairTask
     Double_t tsigma;
     Double_t ysigma;
     Double_t xsigma;
-    Int_t qoption;
 	Float_t detector_height = 50.000000 ;
   Float_t fiber_thickness = 0.1034 ; 
   Int_t fiber_nbr = 512;

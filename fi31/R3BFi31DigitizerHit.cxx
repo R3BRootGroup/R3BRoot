@@ -56,10 +56,9 @@ R3BFi31DigitizerHit::R3BFi31DigitizerHit()
     tsigma = 0.01;
     ysigma = 1;
     xsigma = 1;
-    qoption = 1;
 }
 
-R3BFi31DigitizerHit::R3BFi31DigitizerHit(Double_t e, Double_t t, Double_t x, Double_t y, Int_t q)
+R3BFi31DigitizerHit::R3BFi31DigitizerHit(Double_t e, Double_t t, Double_t x, Double_t y)
     : FairTask("R3B Fi31 Digitization scheme ")
     , fFi31Points(NULL)
 {
@@ -68,7 +67,6 @@ R3BFi31DigitizerHit::R3BFi31DigitizerHit(Double_t e, Double_t t, Double_t x, Dou
     tsigma = t;
     ysigma = y;
     xsigma = x;
-    qoption = q;
 }
 
 R3BFi31DigitizerHit::~R3BFi31DigitizerHit() {}
@@ -77,7 +75,6 @@ void R3BFi31DigitizerHit::SetEnergyResolution(Double_t e) { esigma = e; }
 void R3BFi31DigitizerHit::SetTimeResolution(Double_t t) { tsigma = t; }
 void R3BFi31DigitizerHit::SetXPositionResolution(Double_t x) { xsigma = x; }
 void R3BFi31DigitizerHit::SetYPositionResolution(Double_t y) { ysigma = y; }
-void R3BFi31DigitizerHit::SetChargeCalibrationOption(Int_t q) { qoption = q; }
 
 InitStatus R3BFi31DigitizerHit::Init()
 {
@@ -247,11 +244,42 @@ void R3BFi31DigitizerHit::Exec(Option_t* opt)
                         LOG(debug) << "x after granularity: " << x_local;
                     }
 
-                    Double_t qcharge;
-                    if (qoption == 1)
-                        qcharge = double((int)(470.61775 * energyl + 1.5642724 + 0.5));
-                    if (qoption == 0)
-                        qcharge = energyl;
+                    Double_t qcharge0 = double((int)(470.61775 * energyl + 1.5642724 + 0.5));
+                    Double_t qcharge = qcharge0;
+                    Double_t func = 0;
+                    
+                    if (esigma < 1.)
+                    {
+                        qcharge = qcharge0;
+					}
+                    else{
+                        if(qcharge0 == 2.){
+							if(x_local < -26.) func = 5.5;
+							else if(x_local >= -26 && x_local < 25.){
+								func = 6.00443 + 0.00985762 * x_local + 0.00312712 * TMath::Power(x_local,2) -
+								       7.38259e-05 * TMath::Power(x_local,3) - 7.56357e-06 * TMath::Power(x_local,4) +
+								       1.9594e-07 * TMath::Power(x_local,5) + 4.22975e-09 * TMath::Power(x_local,6) -
+								       1.01857e-10 * TMath::Power(x_local,7);
+							}
+							else if(x_local >= 25.) func = 6.44;
+                        
+							qcharge = prnd->Gaus(func, 6.83814e-01);
+						}
+						if(qcharge0 == 6.){
+							if(x_local < -25.) func = 8.3;
+							else if(x_local >= -25 && x_local < -4) {
+								func = 7.50605 - 0.210855 * x_local - 0.007022 * TMath::Power(x_local,2);
+							}
+							else if(x_local >=-4. && x_local < 21.){
+								func = 8.53215 + 0.0618391 * x_local - 0.00346139 * TMath::Power(x_local,2);
+							}
+							else if(x_local >= 21) {
+								func = 5.77301 + 0.1209 * x_local;
+							}
+
+							qcharge = prnd->Gaus(func,  6.43309e-01);
+						}
+					}
 
                     new ((*Hits)[Hits->GetEntries()])
                         R3BFiberMAPMTHitData(1,

@@ -620,6 +620,20 @@ class R3BGlobalAnalysisS494 : public FairTask
 	TH1F* fh_dtx_He;
 	TH1F* fh_dty_He;
 	
+	TH2F* fh_dtx_vs_x_C;
+	TH2F* fh_dty_vs_y_C;
+	TH2F* fh_dtx_vs_x_He;
+	TH2F* fh_dty_vs_y_He;
+	
+	TH2F* fh_dtx_vs_tx_C;
+	TH2F* fh_dty_vs_ty_C;
+	TH2F* fh_dtx_vs_tx_He;
+	TH2F* fh_dty_vs_ty_He;
+	TH2F* fh_x0_vs_tx_C;
+	TH2F* fh_y0_vs_ty_C;
+	TH2F* fh_theta16_vs_xCfi301;
+	TH2F* fh_theta16_vs_xHefi301;
+	
   public:
     ClassDef(R3BGlobalAnalysisS494, 1)
 };

@@ -141,6 +141,7 @@ InitStatus R3BGlobalAnalysisS494::Init()
     // Get objects for detectors on all levels
     fMCTrack = (TClonesArray*)mgr->GetObject("MCTrack");
     fTrack = (TClonesArray*)mgr->GetObject("TrackData");
+    if(!fTrack) LOG(warning) << "GlobalAnalysis: No Track data!";
     maxevent = mgr->CheckMaxEventNo();
 
     // get access to data of Califa
@@ -408,14 +409,47 @@ InitStatus R3BGlobalAnalysisS494::Init()
         fh_dz->GetXaxis()->SetTitle("dz / cm");
         fh_dz->GetYaxis()->SetTitle("counts");
         
+        fh_dtx_vs_x_C = new TH2F("tracker_dtx_vs_x_C", "tracker dtx vs x Carbin", 200, -1., 1.,500, -5,5);
+        fh_dtx_vs_x_C->GetYaxis()->SetTitle("dtx / mrad");
+        fh_dtx_vs_x_C->GetXaxis()->SetTitle("x0 / cm");
+        fh_dty_vs_y_C = new TH2F("tracker_dty_vs_y_C", "tracker dty vs y Carbon", 200, -1., 1.,500, -5,5);   
+        fh_dty_vs_y_C->GetYaxis()->SetTitle("dty / mrad");    
+        fh_dty_vs_y_C->GetXaxis()->SetTitle("y0 / cm");    
+        fh_dtx_vs_x_He = new TH2F("tracker_dtx_vs_x_He", "tracker dtx vs x Helium", 200, -1., 1.,500, -5,5);
+        fh_dtx_vs_x_He->GetYaxis()->SetTitle("dtx / mrad");
+        fh_dtx_vs_x_He->GetXaxis()->SetTitle("x0 / cm");
+        fh_dty_vs_y_He = new TH2F("tracker_dty_vs_y_He", "tracker dty vs y Helium", 200, -1., 1.,500, -5,5);   
+        fh_dty_vs_y_He->GetYaxis()->SetTitle("dty / mrad");    
+        fh_dty_vs_y_He->GetXaxis()->SetTitle("y0 / cm");    
+        
+        fh_dtx_vs_tx_C = new TH2F("tracker_dtx_vs_tx_C", "tracker dtx vs tx Carbon", 500, -50., 50.,500, -5,5);
+        fh_dtx_vs_tx_C->GetYaxis()->SetTitle("dtx / mrad");
+        fh_dtx_vs_tx_C->GetXaxis()->SetTitle("txMC / mrad");
+        fh_dty_vs_ty_C = new TH2F("tracker_dty_vs_ty_C", "tracker dty vs ty Carbon", 500, -50., 50.,500, -5,5);   
+        fh_dty_vs_ty_C->GetYaxis()->SetTitle("dty / mrad");    
+        fh_dty_vs_ty_C->GetXaxis()->SetTitle("tyMC / mrad");    
+        fh_dtx_vs_tx_He = new TH2F("tracker_dtx_vs_tx_He", "tracker dtx vs tx Helium", 500, -50., 50.,500, -5,5);
+        fh_dtx_vs_tx_He->GetYaxis()->SetTitle("dtx / mrad");
+        fh_dtx_vs_tx_He->GetXaxis()->SetTitle("txMC / mrad");
+        fh_dty_vs_ty_He = new TH2F("tracker_dty_vs_ty_He", "tracker dty vs ty Helium", 500, -50., 50.,500, -5,5);   
+        fh_dty_vs_ty_He->GetYaxis()->SetTitle("dty / mrad");    
+        fh_dty_vs_ty_He->GetXaxis()->SetTitle("tyMC / mrad");    
+        
+        fh_x0_vs_tx_C = new TH2F("tracker_x0_vs_tx_C", "tracker x0 vs tx Carbon",500, -50,50, 200, -1., 1.);
+        fh_x0_vs_tx_C->GetYaxis()->SetTitle("x0 / cm");
+        fh_x0_vs_tx_C->GetXaxis()->SetTitle("txMC / mrad");
+        fh_y0_vs_ty_C = new TH2F("tracker_y0_vs_ty_C", "tracker y0 vs ty Carbon", 500, -50,50, 200, -1., 1.);   
+        fh_y0_vs_ty_C->GetYaxis()->SetTitle("y0 / cm");    
+        fh_y0_vs_ty_C->GetXaxis()->SetTitle("tyMC / mrad");     
+        
         fh_dtx_C = new TH1F("tracker_dtx_C", "tracker dtx Carbin", 500, -5,5);
         fh_dtx_C->GetXaxis()->SetTitle("dtx / mrad");
         fh_dty_C = new TH1F("tracker_dty_C", "tracker dty Carbon", 500, -5,5);   
-        fh_dty_C->GetXaxis()->SetTitle("dtx / mrad");    
+        fh_dty_C->GetXaxis()->SetTitle("dty / mrad");    
         fh_dtx_He = new TH1F("tracker_dtx_He", "tracker dtx Helium", 500, -5,5);
         fh_dtx_He->GetXaxis()->SetTitle("dtx / mrad");
         fh_dty_He = new TH1F("tracker_dty_He", "tracker dty Helium", 500, -5,5);   
-        fh_dty_He->GetXaxis()->SetTitle("dtx / mrad");    
+        fh_dty_He->GetXaxis()->SetTitle("dty / mrad");   
 
         fh_dpxO = new TH1F("tracker_dpxO", "tracker dpx O", 10000, -1000, 1000);
         fh_dpxO->GetXaxis()->SetTitle("dpx / percent");
@@ -988,6 +1022,14 @@ InitStatus R3BGlobalAnalysisS494::Init()
     fh_theta16_vs_theta26 = new TH2F("fh_theta16_vs_theta26", "#theta(16O*) vs #theta(4He-12C) ", 150, 0, 5, 150, 0, 5);
     fh_theta16_vs_theta26->GetXaxis()->SetTitle("#theta(4He-12C) / deg");
     fh_theta16_vs_theta26->GetYaxis()->SetTitle("#theta(16O*) / deg");
+
+    fh_theta16_vs_xCfi301 = new TH2F("fh_theta16_vs_xCfi301", "#theta(16O*) vs xC@fi30/31 ", 600,-30,30, 350, 0., 3.5);
+    fh_theta16_vs_xCfi301->GetXaxis()->SetTitle("xC at fi30/31 / cm");
+    fh_theta16_vs_xCfi301->GetYaxis()->SetTitle("#theta(16O*) / deg");
+
+    fh_theta16_vs_xHefi301 = new TH2F("fh_theta16_vs_xHefi301", "#theta(16O*) vs xHe@fi30/31 ", 600,-30,30, 350, 0., 3.5);
+    fh_theta16_vs_xHefi301->GetXaxis()->SetTitle("xHe at fi30/31 / cm");
+    fh_theta16_vs_xHefi301->GetYaxis()->SetTitle("#theta(16O*) / deg");
 
     fh_theta26_vs_r = new TH2F("fh_theta26_vs_r", "#theta(4He-12C) vs distance(12C-4He)@fib23", 400, 0, 8, 150, 0, 5);
     fh_theta26_vs_r->GetXaxis()->SetTitle("Distance 12C-4H at fib23 / cm");
@@ -1876,16 +1918,19 @@ void R3BGlobalAnalysisS494::Exec(Option_t* option)
     if (fTrack)
     {
 
+        R3BLOG(debug, "Entering fTrack true");
         // read in Track parameter
         nHitsTrack = fTrack->GetEntriesFast();
 
         //  if(nHitsTrack < 1) return;
 
-        // cout << "Track hits: " << nHitsTrack << endl;
+        cout << "Track hits: " << nHitsTrack << endl;
         for (Int_t l = 0; l < nHitsTrack; l++)
         {
             R3BTrackData* aTrack = (R3BTrackData*)fTrack->At(l);
-
+            
+            cout<<"Track charge: "<<aTrack->GetQ()<<endl;
+            
             if (aTrack->GetQ() == 2)
             {
                 // 4He
@@ -1911,8 +1956,8 @@ void R3BGlobalAnalysisS494::Exec(Option_t* option)
                         pHex, pHey, pHez, sqrt(pow(pHex, 2) + pow(pHey, 2) + pow(pHez, 2) + pow(m3He, 2)));
 
                 LOG(debug) << "******************************************" << endl;
-                LOG(debug) << "Track In 4He"
-                           << "x " << XHe << " y " << YHe << " z " << ZHe << endl;
+                R3BLOG(debug,"Track In 4He");
+                LOG(debug) << "x " << XHe << " y " << YHe << " z " << ZHe << endl;
                 LOG(debug) << "px " << pHex << " py " << pHey << " pz " << pHez << endl;
                 LOG(debug) << "chiHex " << chiHex << ", " << chiHey << endl;
             }
@@ -1938,8 +1983,8 @@ void R3BGlobalAnalysisS494::Exec(Option_t* option)
                 carbon.SetPxPyPzE(pCx, pCy, pCz, sqrt(pow(pCx, 2) + pow(pCy, 2) + pow(pCz, 2) + pow(mC, 2)));
 
                 LOG(debug) << "******************************************" << endl;
-                LOG(debug) << "Track In 12C"
-                           << "x " << XC << " y " << YC << " z " << ZC << endl;
+                R3BLOG(debug, "Track In 12C");
+                LOG(debug) << "x " << XC << " y " << YC << " z " << ZC << endl;
                 LOG(debug) << "px " << pCx << " py " << pCy << " pz " << pCz << endl;
                 LOG(debug) << "chiCx " << chiCx << ", " << chiCy << endl;
             }
@@ -2709,6 +2754,11 @@ void R3BGlobalAnalysisS494::Exec(Option_t* option)
                 fh_phibccm_vs_dxtofd->Fill((posdetC.at(12) - posdetHe.at(12)), phi_bc_cm);
                 fh_phibccm_vs_xtofd->Fill(posdetHe.at(12), phi_bc_cm);
                 fh_phibccm_vs_ytofd->Fill(posdetHe.at(13), phi_bc_cm);
+                fh_theta16_vs_xCfi301->Fill(posdetC.at(4),theta_16O);
+                fh_theta16_vs_xCfi301->Fill(posdetC.at(6),theta_16O);
+                fh_theta16_vs_xHefi301->Fill(posdetHe.at(4),theta_16O);
+                fh_theta16_vs_xHefi301->Fill(posdetHe.at(6),theta_16O);
+                
 				fh_phibccm_vs_theta26->Fill(theta_26,phi_bc_cm);
 
                 fh_pHe_vs_theta26->Fill(pa.Mag(), theta_26 * TMath::DegToRad() * 1000.);
@@ -3050,8 +3100,26 @@ void R3BGlobalAnalysisS494::Exec(Option_t* option)
                 fh_dtx_He->Fill(atan(pHex_mc/pHez_mc)*1.e3 - atan(pHex/pHez)*1.e3);
                 fh_dty_C->Fill(atan(pCy_mc/pCz_mc)*1.e3 - atan(pCy/pCz)*1.e3);
                 fh_dty_He->Fill(atan(pHey_mc/pHez_mc)*1.e3 - atan(pHey/pHez)*1.e3);
+              
+                fh_dtx_vs_x_C->Fill(XC,atan(pCx_mc/pCz_mc)*1.e3 - atan(pCx/pCz)*1.e3);
+                fh_dtx_vs_x_He->Fill(XC,atan(pHex_mc/pHez_mc)*1.e3 - atan(pHex/pHez)*1.e3);
+                fh_dty_vs_y_C->Fill(YC,atan(pCy_mc/pCz_mc)*1.e3 - atan(pCy/pCz)*1.e3);
+                fh_dty_vs_y_He->Fill(YC,atan(pHey_mc/pHez_mc)*1.e3 - atan(pHey/pHez)*1.e3);
+              
+                fh_dtx_vs_tx_C->Fill(atan(pCx_mc/pCz_mc)*1.e3,atan(pCx_mc/pCz_mc)*1.e3 - atan(pCx/pCz)*1.e3);
+                fh_dtx_vs_tx_He->Fill(atan(pHex_mc/pHez_mc)*1.e3,atan(pHex_mc/pHez_mc)*1.e3 - atan(pHex/pHez)*1.e3);
+                fh_dty_vs_ty_C->Fill(atan(pCy_mc/pCz_mc)*1.e3,atan(pCy_mc/pCz_mc)*1.e3 - atan(pCy/pCz)*1.e3);
+                fh_dty_vs_ty_He->Fill(atan(pHey_mc/pHez_mc)*1.e3,atan(pHey_mc/pHez_mc)*1.e3 - atan(pHey/pHez)*1.e3);
+              
+                fh_x0_vs_tx_C->Fill(atan(pCx_mc/pCz_mc)*1.e3,XC);
+                fh_y0_vs_ty_C->Fill(atan(pCx_mc/pCz_mc)*1.e3,YC);
                 
-
+                /*  
+                fh_dtx_vs_x_C->Fill(posdetC.at(0),atan(pCx_mc/pCz_mc)*1.e3 - atan(pCx/pCz)*1.e3);
+                fh_dtx_vs_x_He->Fill(posdetHe.at(0),atan(pHex_mc/pHez_mc)*1.e3 - atan(pHex/pHez)*1.e3);
+                fh_dty_vs_y_C->Fill(posdetC.at(3),atan(pCy_mc/pCz_mc)*1.e3 - atan(pCy/pCz)*1.e3);
+                fh_dty_vs_y_He->Fill(posdetHe.at(3),atan(pHey_mc/pHez_mc)*1.e3 - atan(pHey/pHez)*1.e3);
+               */ 
                 Double_t diff =
                     sqrt(pCx_mc * pCx_mc + pCy_mc * pCy_mc + pCz_mc * pCz_mc) - sqrt(pCx * pCx + pCy * pCy + pCz * pCz);
                 //	cout<<"Difference: "<<pcMC.Mag() - pc.Mag()<<", "<<diff<<endl;
@@ -3388,6 +3456,8 @@ void R3BGlobalAnalysisS494::FinishTask()
     fh_phibccm_vs_theta16O->Write();
     fh_py_yfi23->Write();
     fh_px_xfi23->Write();
+    fh_theta16_vs_xCfi301->Write();
+    fh_theta16_vs_xHefi301->Write();
 
     fh_theta26->Write();
     fh_minv->Write();
@@ -3418,7 +3488,7 @@ void R3BGlobalAnalysisS494::FinishTask()
     fh_phi_16O->Write();
     fh_theta_bc_cm->Write();
     fh_phi_bc_cm_polar->Write();
-
+//
     fh_thetacm_vs_Erel->Write();
     fh_pt_vs_theta16->Write();
     fh_phibccm_vs_dxtofd->Write();
@@ -3428,7 +3498,7 @@ void R3BGlobalAnalysisS494::FinishTask()
     fh_phibccm_vs_yfi23_bg->Write();
     fh_phibccm_vs_xfi23_ag->Write();
     fh_phibccm_vs_yfi23_ag->Write();
-
+//
     fh_Erel_vs_r->Write();
     fh_Erel_vs_r_ag->Write();
     fh_Erel_vs_r_bg->Write();
@@ -3446,7 +3516,7 @@ void R3BGlobalAnalysisS494::FinishTask()
     fh_angle_correl->Write();
     fh_psum_wobckgr->Write();
     fh_Erel_wobckgr->Write();
-
+//
     fh_thetacm_vs_Erel_ag->Write();
 
     fh_thetacm_vs_r_ag->Write();
@@ -3455,7 +3525,7 @@ void R3BGlobalAnalysisS494::FinishTask()
     fh_thetacm_vs_Erel_bg->Write();
     fh_thetacm_vs_r_bg->Write();
     fh_thetacm_vs_phibc_bg->Write();
-
+//
     fh_ErelB_vs_phibc_bg->Write();
     fh_ErelB_vs_theta26_bg->Write();
     fh_erelB_vs_ptransHe_bg->Write();
@@ -3585,9 +3655,19 @@ void R3BGlobalAnalysisS494::FinishTask()
 		fh_dty_C->Write();
 		fh_dtx_He->Write();
 		fh_dty_He->Write();
+		fh_dtx_vs_x_C->Write();
+		fh_dty_vs_y_C->Write();
+		fh_dtx_vs_x_He->Write();
+		fh_dty_vs_y_He->Write();
+		fh_dtx_vs_tx_C->Write();
+		fh_dty_vs_ty_C->Write();
+		fh_dtx_vs_tx_He->Write();
+		fh_dty_vs_ty_He->Write();
+		fh_x0_vs_tx_C->Write();
+		fh_y0_vs_ty_C->Write();
+		fh_dErel->Write();
     }
-    fh_dErel->Write();
-
+    
     if (fHitItemsCalifa)
     {
         fh_Erel_withCalifa->Write();
@@ -3645,6 +3725,7 @@ void R3BGlobalAnalysisS494::FinishTask()
 
         fh_Nf_vs_Ns->Write();
     }
+    
     for (int det = 0; det < N_DET_MAX; det++)
     {
         fh_psum_vs_xdet[det]->Write();

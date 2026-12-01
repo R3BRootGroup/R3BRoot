@@ -1497,12 +1497,12 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilterRTS(R3BTrackingPart
 	
     P_cov.Zero();
     TMatrixD R_target(2,2); R_target.Zero();
-	Double_t x_err_targ = 0.5, y_err_targ = 0.5;
+	Double_t x_err_targ = 0.5, y_err_targ = 0.25;
 	Double_t qp_err = (helium ? 0.03 : 0.01) * charge / inputMomentum.Mag();
 	if (!helium) 
 	{
 		x_err_targ = 0.5;
-		y_err_targ = 0.5;
+		y_err_targ = 0.25;
 		P_cov(0,0) = x_err_targ * x_err_targ;
 		P_cov(1,1) = y_err_targ * y_err_targ;
 		P_cov(2,2) = 5.e-2 * 5.e-2;
@@ -1524,15 +1524,10 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilterRTS(R3BTrackingPart
 			P_cov(1, 1) = fbestCarbonTargetCov(1, 1); // Var(y)
 
 			// Set initial direction / momentum variances
-			P_cov(2,2) = 5.e-2 * 5.e-2;
-			P_cov(3,3) = 5.e-2 * 5.e-2;
+			P_cov(2,2) = 7.e-2 * 7.e-2;
+			P_cov(3,3) = 7.e-2 * 7.e-2;
 			P_cov(4,4) = qp_err * qp_err;
 
-			// Target measurement noise R for Helium
-			R_target(0, 0) = fbestCarbonTargetCov(0, 0);
-			R_target(0, 1) = fbestCarbonTargetCov(0, 1);
-			R_target(1, 0) = fbestCarbonTargetCov(1, 0);
-			R_target(1, 1) = fbestCarbonTargetCov(1, 1);
 		}
 	}
 	
@@ -2121,14 +2116,15 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
     Double_t beta_target = 0.;
     Double_t x0_start=0., y0_start=0.;
     TVector3 pos0, pos2, pos3, pos23a, pos23b, direction0, inputPosition, inputMomentum;
-    TVector3 pos_target, mom_target, p_new_global, pos_new_global, p_l, inputMomentumLocal;
+    TVector3 pos_target, mom_target, p_new_global, pos_new_global, p_l, inputMomentumLocal, p_lprime;
     Double_t y_tp = 0.;
     Double_t yfi30=-100.,yfi31=-100.,yfi32=-100.,yfi33=-100.;
     Double_t foffset=0.441;
     Double_t fslope=1.;
     Double_t ltofd=0.;
     Double_t ztp = 174.5851;
-    Double_t x_l = 0., y_l = 0.;
+    Double_t x_l = -1000., y_l = -1000.;
+    Double_t x_lprime=-1000., y_lprime=-1000.;
     Double_t dx_tofd = 2., dy_tofd = 1.;
     TMatrixD x_state(5, 1);
     TMatrixD P_cov(5, 5);
@@ -2139,14 +2135,14 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
     x_fi23_smoothed.Zero();
     P_target_smoothed.Zero();
     P_fi23_smoothed.Zero();
+    Bool_t writeout = false;
        
     Double_t mass = gCandidate->GetMass();
     Double_t charge = gCandidate->GetCharge();
     Bool_t helium = (charge == 2.0);
-	
-	Int_t istart = 1;
-   // if(helium) istart = 0;
-    // Pre-allocate history for planes (num of Detectors)
+    
+   	Int_t istart = 1;
+   // Pre-allocate history for planes (num of Detectors)
 	Int_t nPlanes = gSetup->GetArray().size() - istart;
 	std::vector<TwoFilterDataPlane> history(nPlanes);
 
@@ -2165,17 +2161,24 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
     
     x0_start = x0;
 	y0_start = y0;
-	  
-    Double_t diffx = 0.0093 * 0.996;
-    Double_t diffy = 0.000365 * (-0.125);
+	
+	if(writeout){
+		cout<<"***Tracking charge: "<<charge<<endl;
+		cout<<"Input values: "<<x0<<", "<<y0<<", "<<px0<<", "<<py0<<", "<<pz0<<endl;
+	}
+	if(writeout){
+		cout<<"Input angles: "<<px0/pz0<<", "<<py0/pz0<<endl;
+	}   
+    Double_t diffx = 0.;//0.0093 * 0.996;
+    Double_t diffy = 0.;//0.000365 * (-0.125);
 
     if (gCandidate->GetHitIndexByName("fi23a") > -1) {
         auto fi23a = gSetup->GetByName("fi23a");
-        fi23a->LocalToGlobal(pos23a, gSetup->GetHit("fi23a", gCandidate->GetHitIndexByName("fi23a"))->GetX(), 0.0);
+        fi23a->LocalToGlobal(pos23a, gSetup->GetHit("fi23a", gCandidate->GetHitIndexByName("fi23a"))->GetX()-diffx, 0.0);
     }
     if (gCandidate->GetHitIndexByName("fi23b") > -1) {
         auto fi23b = gSetup->GetByName("fi23b");
-        fi23b->LocalToGlobal(pos23b, 0.0, gSetup->GetHit("fi23b", gCandidate->GetHitIndexByName("fi23b"))->GetY());
+        fi23b->LocalToGlobal(pos23b, 0.0, gSetup->GetHit("fi23b", gCandidate->GetHitIndexByName("fi23b"))->GetY()-diffy);
     } 
 
     pos0.SetXYZ(x0, y0, z0);
@@ -2186,7 +2189,12 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
     inputPosition = pos0;
     gCandidate->SetStartPosition(inputPosition);
     gCandidate->SetStartMomentum(inputMomentum);   
-    gCandidate->Reset();    
+    gCandidate->Reset();   
+    
+    if(writeout){
+		cout<<"Start values: "<<pos0.X()<<", "<<pos0.Y()<<", "<<inputMomentum.X()<<", "<<
+		inputMomentum.Y()<<", "<<inputMomentum.Z()<<endl;
+	} 
     
     Double_t IB = 0.0; // Integrated B_y field in Tesla*cm
 	Double_t IBx = 0.0; // Double field integral for target position x0
@@ -2234,12 +2242,20 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
     x_state(2,0) = inputMomentum.X() / inputMomentum.Z();
     x_state(3,0) = inputMomentum.Y() / inputMomentum.Z();
     x_state(4,0) = charge / inputMomentum.Mag();
-    	
+    
+    if(writeout){
+		cout<<"Start angles: "<<x_state(2,0)<<", "<<x_state(3,0)<<endl;
+	}
+		
 	P_cov.Zero();
-    Double_t ang_err_targ_x = 6.e-3; // 10mrad inital uncertainty
-	Double_t ang_err_targ_y = 6.e-3; // 10mrad inital uncertainty
-	Double_t x_err_targ = 0.5;
-	Double_t y_err_targ = 0.5;
+    Double_t ang_err_targ_x = 5.e-3; // 5mrad inital uncertainty
+	Double_t ang_err_targ_y = 5.e-3; // 5mrad inital uncertainty
+	if(helium){		
+		ang_err_targ_x = 1.e-2; // 10mrad inital uncertainty
+		ang_err_targ_y = 1.e-2; // 10mrad inital uncertainty		    
+	}
+	Double_t x_err_targ = 2.5;
+	Double_t y_err_targ = 0.25;
 	Double_t qp_err = (helium ? 0.03 : 0.01) * charge / inputMomentum.Mag();
 	
 	if (!helium) 
@@ -2249,11 +2265,14 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 		P_cov(2,2) = ang_err_targ_x * ang_err_targ_x;
 		P_cov(3,3) = ang_err_targ_y * ang_err_targ_y;
 		P_cov(4,4) = qp_err * qp_err;
-		P_cov(2,4) = d_tx_dqp_constant * P_cov(4,4);
-		P_cov(4,2) = P_cov(2,4); // Covariance matrix is symmetric	
-		//P_cov(0,4) = P_cov(4,0) = -d_x0_dqp_constant * P_cov(4,4);
-		//P_cov(0,2) = P_cov(2,0) = -dz * 2.5e-7; 
-		//P_cov(1,3) = P_cov(3,1) = -dz * 2.5e-7;
+		P_cov(2,4) = P_cov(4,2) = d_tx_dqp_constant * P_cov(4,4);
+		P_cov(0,4) = P_cov(4,0) = -d_x0_dqp_constant * P_cov(4,4);
+		R3BTrackingDetector* targ = gSetup->GetByName("target");
+		Double_t target_dz = targ->thickness;
+		P_cov(0,2) = P_cov(2,0) = 0.0;//target_dz * P_cov(2,2); 
+		P_cov(1,3) = P_cov(3,1) = 0.0;//target_dz * P_cov(3,3);
+		
+		enforceSymmetry(P_cov);
 	}
 	else
 	{
@@ -2267,29 +2286,31 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 				   P_cov(jj,kk) = fbestCarbonTargetCov(jj,kk);
 			   }
 		    }
-		    Double_t inflation_x = 2.;
-		    Double_t inflation_y = 2.;
-		    P_cov(0,0) = P_cov(0,0) * inflation_x;
-		    P_cov(1,1) = P_cov(1,1) * inflation_y;
-		    P_cov(0,1) = P_cov(0,1) * sqrt(inflation_x*inflation_y);
-		    P_cov(1,0) = P_cov(1,0) * sqrt(inflation_x*inflation_y);
-		    		    
-		    P_cov(2,2) = 2.5e-7;
-			P_cov(3,3) = 2.5e-7;
+		   
+		    P_cov(2,2) = ang_err_targ_x * ang_err_targ_x;  
+			P_cov(3,3) = ang_err_targ_y * ang_err_targ_y;
 			P_cov(4,4) = qp_err * qp_err;
-			P_cov(2,4) = d_tx_dqp_constant * P_cov(4,4);
-			P_cov(4,2) = P_cov(2,4); // Covariance matrix is symmetric
-			//P_cov(0,4) = P_cov(4,0) = -d_x0_dqp_constant * P_cov(4,4);
-			//P_cov(0,2) = P_cov(2,0) = -dz * 2.5e-7; 
-			//P_cov(1,3) = P_cov(3,1) = -dz * 2.5e-7;
-		
+			P_cov(2,4) = P_cov(4,2) = d_tx_dqp_constant * P_cov(4,4);
+			P_cov(0,4) = P_cov(4,0) = -d_x0_dqp_constant * P_cov(4,4);		
+			R3BTrackingDetector* targ = gSetup->GetByName("target");
+			Double_t target_dz = targ->thickness;
+			P_cov(0,2) = P_cov(2,0) = 0.0;//target_dz * P_cov(2,2) ; 
+			P_cov(1,3) = P_cov(3,1) = 0.0;//target_dz * P_cov(3,3) ;
+		    
+		    enforceSymmetry(P_cov);
 		}
 		else return 10;
 	}
-	
+	if(writeout){
+		cout<<"Start P_cov diagonal: "<<P_cov(0,0)<<", "<<P_cov(1,1)<<", "<<P_cov(2,2)<<", "<<
+		P_cov(3,3)<<", "<<P_cov(4,4)<<endl;
+		cout<<"Start P_cov off-diag: "<<P_cov(0,1)<<", "<<P_cov(0,2)<<", "<<P_cov(1,3)<<", "<<
+		P_cov(0,4)<<", "<<P_cov(2,4)<<endl;
+	}
+	if(writeout){
+		cout<<"First passage, forward tracking"<<endl;
+	}
     // --- STEP 1: FORWARD PASS ---
-
-    //cout<<"FIRST STEP FOR CHARGE: "<<charge<<endl;
         
 		for (Int_t i = 0; i < (Int_t)gSetup->GetArray().size(); i++) {
 			auto det = gSetup->GetArray().at(i);          
@@ -2297,36 +2318,93 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 			if (hitIndex < 0) continue;
 			R3BHit* hit = gSetup->GetHit(det->GetDetectorName().Data(), hitIndex);
 			if (!hit) continue;        
-			         
-			//cout<<"Propagate forward tp det: "<<det->GetDetectorName()<<" "<<charge<<endl;
-			gProp->PropagateToDetectorForward(gCandidate, det, P_cov);   
-				 
-			Double_t weight = (kTarget == det->section || det->GetDetectorName() == "tofd") ? 0.5 : 1.0;
+			if(writeout){
+				cout<<"Propagate forward to det: "<<det->GetDetectorName()<<endl;
+			}         
+			gProp->PropagateToDetectorForward(gCandidate, det, P_cov); 
+			
+		    det->GlobalToLocal(gCandidate->GetPosition(), x_lprime, y_lprime);
+			det->GlobalToLocalMomentum(gCandidate->GetMomentum(), p_lprime); 
+		    Double_t angle_x = p_lprime.X()/p_lprime.Z();
+		    Double_t angle_y = p_lprime.Y()/p_lprime.Z();		      
+			
+			if(writeout){
+				cout<<"After propagation x,y: "<<x_lprime<<", "<<y_lprime<<endl;
+				cout<<"After propagation px,py,pz: "<<p_lprime.X()<<", "<<
+				p_lprime.Y()<<", "<<p_lprime.Z()<<endl;
+				cout<<"After propagation angle x/y: "<<angle_x<<", "<<angle_y<<endl;
+			}
+		    if(writeout){
+				cout<<"After propag P_cov diagonal: "<<P_cov(0,0)<<", "<<P_cov(1,1)<<", "<<P_cov(2,2)<<", "<<
+				P_cov(3,3)<<", "<<P_cov(4,4)<<endl;
+				cout<<"After propag P_cov off-diag: "<<P_cov(0,1)<<", "<<P_cov(0,2)<<", "<<P_cov(1,3)<<", "<<
+				P_cov(0,4)<<", "<<P_cov(2,4)<<endl;
+			}
+			Double_t weight = 1.0;
+			Double_t detthickness = det->thickness;
+			if(kTarget == det->section){
+				weight = 0.5 ;
+			}
+			if(det->GetDetectorName() == "tofd"){
+				 weight = 0.5;
+				 detthickness = det->thickness;
+			 }
 			Double_t sigma_E_squared = 0.0;
-			if (gEnergyLoss) {
+			if (gEnergyLoss) 
+			{
 				sigma_E_squared = weight * det->GetEnergyLossStraggling(gCandidate);
 				gCandidate->PassThroughDetector(det, weight); 
 			}                                       
-
-			det->GlobalToLocal(gCandidate->GetPosition(), x_l, y_l);
+			
+			x_l = x_lprime + detthickness*angle_x;
+			y_l = y_lprime + detthickness*angle_y;	
+			
+            //det->GlobalToLocal(gCandidate->GetPosition(), x_l, y_l);
 			det->GlobalToLocalMomentum(gCandidate->GetMomentum(), p_l);     
 			x_state(0,0) = x_l; 
 			x_state(1,0) = y_l;
 			x_state(2,0) = p_l.X() / p_l.Z(); 
 			x_state(3,0) = p_l.Y() / p_l.Z();
-			x_state(4,0) = TMath::Abs(charge) / p_l.Mag();
+			x_state(4,0) = TMath::Abs(charge) / p_l.Mag();	
+		
+			if(writeout){
+				cout<<"After PassThrough x,y: "<<x_l<<", "<<y_l<<endl;
+				cout<<"After PassThrough px,py,pz: "<<p_l.X()<<", "<<
+				p_l.Y()<<", "<<p_l.Z()<<endl;
+				cout<<"After PassThrough angle x/y: "<<x_state(2,0)<<", "<<x_state(3,0)<<endl;
+			}
 			
 			if (std::abs(x_state(4,0)) < 1e-6 || std::abs(x_state(2,0)) > 5.0 || std::abs(x_state(3,0)) > 5.0) {
 				return 10;
 			}
+			
+			// Define a 5x5 transport matrix initialized as an Identity matrix
+			TMatrixD F_det(5, 5);
+			F_det.UnitMatrix();
+
+			// Set the drift components for x and y
+			F_det(0, 2) = detthickness; // x depends on tx over distance L
+			F_det(1, 3) = detthickness; // y depends on ty over distance L
+
+			// Update the covariance matrix using standard matrix multiplication: P_new = F * P * F^T
+			P_cov = F_det * P_cov * TMatrixD(TMatrixD::kTransposed, F_det);
+
 			enforceSymmetry(P_cov);
+			
+			if(writeout){
+				cout<<"After pass through P_cov diagonal: "<<P_cov(0,0)<<", "<<P_cov(1,1)<<", "<<P_cov(2,2)<<", "<<
+				P_cov(3,3)<<", "<<P_cov(4,4)<<endl;
+				cout<<"After pass through P_cov off-diag: "<<P_cov(0,1)<<", "<<P_cov(0,2)<<", "<<P_cov(1,3)<<", "<<
+				P_cov(0,4)<<", "<<P_cov(2,4)<<endl;
+			}
 
 			Double_t L_over_X0 = weight * det->thickness / rad_length;
 			Double_t p_tot = gCandidate->GetMomentum().Mag();
 			Double_t E_tot = TMath::Sqrt(p_tot * p_tot + mass * mass);
 			computeProcessNoise(Q_mat, L_over_X0, x_state(4,0), p_tot / E_tot, p_tot, mass, 
 								sigma_E_squared, x_state(2,0), x_state(3,0), det->thickness,charge);
-			P_cov += Q_mat;     
+			
+			 P_cov += Q_mat;     
 			
 			if(i >= istart) {
 				measDim = (det->GetDetectorName() == "tofd" || kTarget == det->section ) ? 2 : 1;
@@ -2336,7 +2414,7 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 				if (det->GetDetectorName() == "tofd") {
 					H_mat(0,0) = 1.0; H_mat(1,1) = 1.0;
 					R_noise(0,0) = det->res_x * det->res_x * 4./12.;
-					R_noise(1,1) = det->res_y * det->res_y * (helium ? 9.0 : 1.0);
+					R_noise(1,1) = det->res_y * det->res_y * (helium ? 4.0 : 1.0);
 					z_meas(0,0) = hit->GetX(); z_meas(1,0) = hit->GetY();
 					dx_tofd = sqrt(R_noise(0,0));
 					dy_tofd = sqrt(R_noise(1,1));             
@@ -2371,6 +2449,13 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 					return 10;
 				}
 				josephFormUpdate(P_cov, K_gain, H_mat, R_noise, enforceSymmetry);
+				
+				if(writeout){
+					cout<<"After update P_cov diagonal: "<<P_cov(0,0)<<", "<<P_cov(1,1)<<", "<<P_cov(2,2)<<", "<<
+					P_cov(3,3)<<", "<<P_cov(4,4)<<endl;
+					cout<<"After update P_cov off-diag: "<<P_cov(0,1)<<", "<<P_cov(0,2)<<", "<<P_cov(1,3)<<", "<<
+					P_cov(0,4)<<", "<<P_cov(2,4)<<endl;
+				}
 				TMatrixD R_inv = R_noise; 
 				// Perform safe inversion check
 				if (!SafeInvertMatrix(R_inv)) {			
@@ -2395,60 +2480,92 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 			gCandidate->SetPosition(pos_new_global);
 			gCandidate->SetMomentum(p_new_global);
 			gCandidate->SetBeta(p_new_global.Mag() / TMath::Sqrt(p_new_global.Mag() * p_new_global.Mag() + mass * mass));  
+		
+			if(writeout){
+				cout<<"Updated position: "<<x_state(0,0)<<", "<<x_state(1,0)<<endl;
+				cout<<"Updated momentum: "<<p_new_local.X()<<", "<<p_new_local.Y()<<", "<<p_new_local.Z()<<endl;
+				cout<<"Updated angles: "<<x_state(2,0)<<", "<<x_state(3,0)<<endl;
+			}
 		} 
-
+        if(writeout)cout<<"First passage, backward tracking"<<endl;
+        
 		// --- STEP 2: BACKWARD PASS ---
 		gCandidate->SetMomentum(-p_new_global);
 		gCandidate->SetPosition(pos_new_global);
 		gCandidate->SetCharge(-charge);  
-		
+	
 		// Set spatial variances strictly to TOFD measurement resolution
 		P_cov(0,0) = dx_tofd * dx_tofd;  // Var(x) at TOFD
 		P_cov(1,1) = dy_tofd * dy_tofd;  // Var(y) at TOFD
-		// Inherit angular & momentum variances from forward pass, inflated by a factor (e.g., 2.0 - 4.0)
-		// This keeps the physical scale while allowing the backward filter freedom to adjust
-		Double_t inflation_angle    = 0.99; // Increases Var(tx), Var(ty)
-		Double_t inflation_momentum = 0.99; // Increases Var(q/p) 
-		if(helium){
-			inflation_angle    = 0.99;
-			inflation_momentum = 0.99;
+		
+		// Spatial axes (x and y) are measured independently by the detector, 
+		//    so their cross-covariance should be zeroed out.
+	/*	P_cov(0,1) = 0.0;
+		P_cov(1,0) = 0.0;
+		P_cov(0,3) = P_cov(3,0) = 0.;
+		P_cov(1,2) = P_cov(2,1) = 0.;
+		P_cov(0,2) = P_cov(2,0) = 0.; 
+		P_cov(1,3) = P_cov(3,1) = 0.;*/
+		
+		enforceSymmetry(P_cov);
+		
+		if(writeout){
+			cout<<"Start P_cov diagonal: "<<P_cov(0,0)<<", "<<P_cov(1,1)<<", "<<P_cov(2,2)<<", "<<
+			P_cov(3,3)<<", "<<P_cov(4,4)<<endl;
+			cout<<"Start P_cov off-diag: "<<P_cov(0,1)<<", "<<P_cov(0,2)<<", "<<P_cov(1,3)<<", "<<
+			P_cov(0,4)<<", "<<P_cov(2,4)<<endl;
 		}
-		// Apply scale factors to state components:
-		// Index 0,1 (x,y) -> scale 1.0
-		// Index 2,3 (tx,ty) -> scale sqrt(c_ang)
-		// Index 4 (q/p)    -> scale sqrt(c_mom)
-		Double_t scale[5] = {
-			1.0, 
-			1.0, 
-			std::sqrt(inflation_angle), 
-			std::sqrt(inflation_angle), 
-			std::sqrt(inflation_momentum)
-		};
-		// Scale all off-diagonal terms consistently: P_ij_new = P_ij_old * scale[i] * scale[j]
-		for (int i = 0; i < 5; ++i) {
-			for (int j = 0; j < 5; ++j) {
-				if (i < 2 && j < 2) continue; // Keep spatial overrides (0,0) and (1,1) intact
-				P_cov(i,j) *= scale[i] * scale[j];
-			}
-		}
-
+		
 		for (Int_t i = (Int_t)gSetup->GetArray().size() - 1; i >= 0; i--) {
 			auto det = gSetup->GetArray().at(i);  
 			Int_t hitIndex = gCandidate->GetHitIndexByName(det->GetDetectorName().Data());      
 			if (hitIndex < 0) continue;
 			R3BHit* hit = gSetup->GetHit(det->GetDetectorName().Data(), hitIndex);
 			if (!hit) continue;     
-
-			//cout<<"Propagate backward to det: "<<det->GetDetectorName()<<" "<<charge<<endl;
-			gProp->PropagateToDetectorBackward(gCandidate, det, P_cov);         
-			Double_t weight = (kTarget == det->section || det->GetDetectorName() == "tofd") ? 0.5 : 1.0;
+			
+			if(writeout){
+				cout<<"Propagate backward to det: "<<det->GetDetectorName()<<endl;
+			}
+			gProp->PropagateToDetectorBackward(gCandidate, det, P_cov); 
+			
+			det->GlobalToLocal(gCandidate->GetPosition(), x_lprime, y_lprime);
+         	det->GlobalToLocalMomentum(gCandidate->GetMomentum(), p_lprime); 
+		    Double_t angle_x = p_lprime.X()/p_lprime.Z();
+		    Double_t angle_y = p_lprime.Y()/p_lprime.Z();
+			
+			if(writeout){
+				cout<<"After propagation x,y: "<<x_lprime<<", "<<y_lprime<<endl;
+				cout<<"After propagation px,py,pz: "<<p_lprime.X()<<", "<<
+				p_lprime.Y()<<", "<<p_lprime.Z()<<endl;
+				cout<<"After propagation angle x/y: "<<angle_x<<", "<<angle_y<<endl;
+			}
+			if(writeout){
+				cout<<"After propag P_cov diagonal: "<<P_cov(0,0)<<", "<<P_cov(1,1)<<", "<<P_cov(2,2)<<", "<<
+				P_cov(3,3)<<", "<<P_cov(4,4)<<endl;
+				cout<<"After propag P_cov off-diag: "<<P_cov(0,1)<<", "<<P_cov(0,2)<<", "<<P_cov(1,3)<<", "<<
+				P_cov(0,4)<<", "<<P_cov(2,4)<<endl;
+			}
+        
+			Double_t weight = 1.0;
+			Double_t detthickness = det->thickness;
+			if(kTarget == det->section){
+				weight = 0.5 ;
+			}
+			if(det->GetDetectorName() == "tofd"){
+				 weight = 0.5;
+				 detthickness = det->thickness;
+			 }
 			Double_t sigma_E_squared = 0.0;
-			if (gEnergyLoss) {
+			if (gEnergyLoss) 
+			{
 				sigma_E_squared = weight * det->GetEnergyLossStraggling(gCandidate);
 				gCandidate->PassThroughDetectorBackward(det, weight);               
 			}                                                   
-
-			det->GlobalToLocal(gCandidate->GetPosition(), x_l, y_l);
+			
+			x_l = x_lprime + detthickness*angle_x;
+			y_l = y_lprime + detthickness*angle_y;
+			
+			//det->GlobalToLocal(gCandidate->GetPosition(), x_l, y_l);
 			det->GlobalToLocalMomentum(gCandidate->GetMomentum(), p_l);         
 			x_state(0,0) = x_l; x_state(1,0) = y_l;
 			x_state(2,0) = p_l.X() / p_l.Z(); x_state(3,0) = p_l.Y() / p_l.Z();
@@ -2456,13 +2573,40 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 			 if (std::abs(x_state(4,0)) < 1e-6 || std::abs(x_state(2,0)) > 5.0 || std::abs(x_state(3,0)) > 5.0) {
 				return 10;
 			}
-			enforceSymmetry(P_cov);                 
+			
+			if(writeout){
+				cout<<"After PassThrough x,y: "<<x_l<<", "<<y_l<<endl;
+				cout<<"After PassThrough px,py,pz: "<<p_l.X()<<", "<<
+				p_l.Y()<<", "<<p_l.Z()<<endl;
+				cout<<"After PassThrough angle x/y: "<<x_state(2,0)<<", "<<x_state(3,0)<<endl;
+			}
+			
+			// Define a 5x5 transport matrix initialized as an Identity matrix
+			TMatrixD F_det(5, 5);
+			F_det.UnitMatrix();
+
+			// Set the drift components for x and y
+			F_det(0, 2) = detthickness; // x depends on tx over distance L
+			F_det(1, 3) = detthickness; // y depends on ty over distance L
+
+			// Update the covariance matrix using standard matrix multiplication: P_new = F * P * F^T
+			P_cov = F_det * P_cov * TMatrixD(TMatrixD::kTransposed, F_det);
+			
+			enforceSymmetry(P_cov);  
+			
+			if(writeout){
+				cout<<"After pass through P_cov diagonal: "<<P_cov(0,0)<<", "<<P_cov(1,1)<<", "<<P_cov(2,2)<<", "<<
+				P_cov(3,3)<<", "<<P_cov(4,4)<<endl;
+				cout<<"After pass through P_cov off-diag: "<<P_cov(0,1)<<", "<<P_cov(0,2)<<", "<<P_cov(1,3)<<", "<<
+				P_cov(0,4)<<", "<<P_cov(2,4)<<endl;
+			}               
 
 			Double_t L_over_X0 = weight * det->thickness / rad_length;
 			Double_t p_tot = gCandidate->GetMomentum().Mag();
 			Double_t E_tot = TMath::Sqrt(p_tot * p_tot + mass * mass);
 			computeProcessNoise(Q_mat, L_over_X0, x_state(4,0), p_tot / E_tot, p_tot, mass, 
 								sigma_E_squared, x_state(2,0), x_state(3,0), det->thickness,charge);           
+			
 			P_cov += Q_mat;
 			 
 			if (i >= istart)
@@ -2477,7 +2621,7 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 				if (det->GetDetectorName() == "tofd") {
 					H_mat(0,0) = 1.0; H_mat(1,1) = 1.0;
 					R_noise(0,0) = det->res_x * det->res_x * 4./12.;
-					R_noise(1,1) = det->res_y * det->res_y * (helium ? 9.0 : 1.0);
+					R_noise(1,1) = det->res_y * det->res_y * (helium ? 4.0 : 1.0);
 					z_meas(0,0) = hit->GetX(); z_meas(1,0) = hit->GetY();
 				} else if (kTarget == det->section) { 
 					H_mat(0,0) = 1.0; H_mat(1,1) = 1.0;
@@ -2512,6 +2656,13 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 				}
 				josephFormUpdate(P_cov, K_gain, H_mat, R_noise, enforceSymmetry);
 				
+				if(writeout){
+					cout<<"After update P_cov diagonal: "<<P_cov(0,0)<<", "<<P_cov(1,1)<<", "<<P_cov(2,2)<<", "<<
+					P_cov(3,3)<<", "<<P_cov(4,4)<<endl;
+					cout<<"After update P_cov off-diag: "<<P_cov(0,1)<<", "<<P_cov(0,2)<<", "<<P_cov(1,3)<<", "<<
+					P_cov(0,4)<<", "<<P_cov(2,4)<<endl;
+				}
+				
 				//TMatrixD chi2_inc = TMatrixD(TMatrixD::kTransposed, residual) * S_inv * residual;          
 				TMatrixD R_inv = R_noise; 
 				// Perform safe inversion check
@@ -2519,7 +2670,6 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 					cout<<"For charge = "<<charge<<" SafeInvertMatrix failed for R_inv in backward"<<endl;
 					continue; 
 				}
-				//R_inv.Invert();
 				TMatrixD residual_updated = z_meas - (H_mat * x_state);         
 				TMatrixD chi2_inc = TMatrixD(TMatrixD::kTransposed, residual_updated) * R_inv * residual_updated;
 				chi2_second += chi2_inc(0,0); 
@@ -2544,105 +2694,23 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 			Double_t beta = p_new_global.Mag() / TMath::Sqrt(p_new_global.Mag() * p_new_global.Mag() + mass * mass);
 			gCandidate->SetPosition(pos_new_global);
 			gCandidate->SetMomentum(-p_new_global); 
-			gCandidate->SetBeta(beta);          
+			gCandidate->SetBeta(beta);        
+			
+			if(writeout){
+				cout<<"Updated position: "<<x_state(0,0)<<", "<<x_state(1,0)<<endl;
+				cout<<"Updated momentum: "<<p_new_local.X()<<", "<<p_new_local.Y()<<", "<<p_new_local.Z()<<endl;
+				cout<<"Updated angles: "<<x_state(2,0)<<", "<<x_state(3,0)<<endl;
+			}  
                         
 		}
 		TVector3 p_smooth = -gCandidate->GetMomentum();
         TVector3 pos_smooth = gCandidate->GetPosition();
+        if(helium) pos_smooth.SetXYZ(x0_start,y0_start,0.); 
+		P_target_smoothed = P_cov;
+
 		
-/*		
-		//cout<<"For charge = "<<charge<<" first smoothing"<<endl;
-		if (!RunWeightedMeansSmoother(history,x_fi23_smoothed, P_fi23_smoothed)) {
-			cout<<"Warning!! For charge = "<<charge<<" first smoothing failed!!"<<endl;
-			return 10; // Smoothing failed due to singular prediction matrix
-		}
-        
-
-		P_target_smoothed.Zero();
-        TMatrixD J(5,5);
-		J.UnitMatrix();
-		J(0,2) = -dz; // x0 = x_det1 - L * tx
-		J(1,3) = -dz; // y0 = y_det1 - L * ty
-		J(2,4) = + d_tx_dqp_constant; // dtx / d(q/p)  <-- Physical GLAD bending term
-		J(0,4) = - d_x0_dqp_constant;// dx / d(q/p) lever-arm term
-		// Reconstruct target covariance matrix via linear error propagation
-		//P_target_smoothed = J * P_fi23_smoothed * J.T();
-		// Convert smoothed det1 state vector back to physical global momentum & position
-        
-		if(istart == 1)
-        {
-			// Reconstruct target covariance matrix via linear error propagation
-			P_target_smoothed = J * P_fi23_smoothed * J.T();
-		
-		//  Extract smoothed state at det1
-			Double_t x_det1  = x_fi23_smoothed(0,0);
-			Double_t y_det1  = x_fi23_smoothed(1,0);
-			Double_t tx_det1 = x_fi23_smoothed(2,0);
-			Double_t ty_det1 = x_fi23_smoothed(3,0);
-			Double_t qp      = x_fi23_smoothed(4,0); // Signed charge / momentum
-
-			// Reconstruct true physical state at target (z = 0)
-			Double_t tx_target = tx_det1 + qp * d_tx_dqp_constant; // Corrected slope at target!
-			Double_t ty_target = ty_det1;                 // Non-bending plane
- 
-			Double_t x0_smoothed = x_det1 - dz * tx_det1 - qp * d_x0_dqp_constant ; 
-			Double_t y0_smoothed = y_det1 - dz * ty_det1;               
-
-			pos_smooth.SetXYZ(x0_smoothed, y0_smoothed, 0.0);
-
-			//  Reconstruct momentum vector at target using tx_target
-			Double_t ptot_smooth = TMath::Abs(charge) / qp;
-			Double_t pz_smooth   = ptot_smooth / 
-										 TMath::Sqrt(1.0 + tx_target * tx_target + ty_target * ty_target);
-
-			p_smooth.SetXYZ(tx_target * pz_smooth, 
-								 ty_target * pz_smooth, 
-								 pz_smooth);
-		}
-		else if(istart == 0)
-        {
-					
-			P_target_smoothed = P_fi23_smoothed ;
-			Double_t tx_smooth     = x_fi23_smoothed(2,0);
-			Double_t ty_smooth     = x_fi23_smoothed(3,0);
-
-			Double_t ptot_smooth   = TMath::Abs(charge) / x_fi23_smoothed(4,0);
-			Double_t pz_smooth     = ptot_smooth / 
-										 TMath::Sqrt(1.0 + tx_smooth * tx_smooth + 
-										 ty_smooth * ty_smooth);
-			p_smooth.SetXYZ(tx_smooth * pz_smooth, ty_smooth * pz_smooth, pz_smooth);
-			Double_t x0_smoothed = x_fi23_smoothed(0,0) ;
-			Double_t y0_smoothed = x_fi23_smoothed(1,0);
-			pos_smooth.SetXYZ(x0_smoothed, y0_smoothed, 0.);
-		}*/
-	/*	else
-		{
-			Double_t x_He_fi23a = x_fi23_smoothed(0,0) - diffx;
-			Double_t y_He_fi23b = x_fi23_smoothed(1,0) - diffy;
-
-			// Exact directional tangents across the vacuum drift space
-			Double_t tx_He_true = (x_He_fi23a - x0_start) / dz;
-			double ty_He_true = (y_He_fi23b - y0_start) / dz;
-
-			// 3Reconstruct Momentum Vector for Helium
-			// (p_mag comes from Helium's smoothed momentum magnitude from the GLAD field fit)
-			Double_t p_mag = TMath::Abs(charge) / x_fi23_smoothed(4,0); 
-			Double_t norm  = std::sqrt(1.0 + tx_He_true * tx_He_true + ty_He_true * ty_He_true);
-
-			Double_t pz_He = p_mag / norm;
-			Double_t px_He = pz_He * tx_He_true;
-			Double_t py_He = pz_He * ty_He_true;
-			p_smooth.SetXYZ(px_He,py_He,pz_He);
-			
-			Double_t x0_test = x_He_fi23a - dz * x_fi23_smoothed(2,0);
-			Double_t y0_test = y_He_fi23b - dz * x_fi23_smoothed(3,0);
-			
-			pos_smooth.SetXYZ(x0_test,y0_test,0.);
-			
-		}*/
-				
-   // cout<<"THIRD STEP FOR CHARGE: "<<charge<<endl;
-    
+		if(!helium) cout<<"AFTER FIRST PASSAGE (x0,y0): "<<pos_smooth.X()<<", "<<pos_smooth.Y()<<endl;
+		    
     // --- RE-INITIALIZE AT TARGET (CLEAN PASS 3 & 4) ---
     gCandidate->SetStartMomentum(p_smooth);
     gCandidate->SetStartPosition(pos_smooth);
@@ -2650,6 +2718,17 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
     gCandidate->SetCharge(charge);
     gCandidate->Reset();
  
+ 
+	if(writeout) cout<<"Second passage, forward tracking"<<endl;
+	//if(writeout)
+	if(writeout)
+	{
+		cout<<"Start P_cov diagonal: "<<P_cov(0,0)<<", "<<P_cov(1,1)<<", "<<P_cov(2,2)<<", "<<
+		P_cov(3,3)<<", "<<P_cov(4,4)<<endl;
+		cout<<"Start P_cov off-diag: "<<P_cov(0,1)<<", "<<P_cov(0,2)<<", "<<P_cov(1,3)<<", "<<
+		P_cov(0,4)<<", "<<P_cov(2,4)<<endl;
+	}
+	
     // --- CLEAR AND RE-INITIALIZE HISTORY FOR PASS 2 ---
 	history.clear();
 	history.resize(nPlanes);
@@ -2670,10 +2749,16 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 			   P_cov(jj,kk) = P_target_smoothed(jj,kk);
 		   }
 	   }
-	    	   
+	/*    P_cov(0,0) = x_err_targ * x_err_targ;
+		P_cov(1,1) = y_err_targ * y_err_targ;
+		P_cov(2,2) = ang_err_targ_x * ang_err_targ_x;
+		P_cov(3,3) = ang_err_targ_y * ang_err_targ_y;
+		P_cov(4,4) = qp_err * qp_err; */
+		   
 	   if(P_cov(2,2) < 2.5e-7) P_cov(2,2) = 2.5e-7; 
 	   if(P_cov(3,3) < 2.5e-7) P_cov(3,3) = 2.5e-7;
-	
+	   
+	   enforceSymmetry(P_cov);			
 	}
 	else
 	{
@@ -2686,31 +2771,29 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 				}
 			}
 			
-
 			// Overwrite ONLY the 2x2 spatial vertex block with Carbon's spatial covariance
 			for(Int_t jj = 0; jj < 2; jj++) {
 				for(Int_t kk = 0; kk < 2; kk++) {
 					P_cov(jj,kk) = fbestCarbonTargetCov(jj,kk);
 				}
-			}			
-		    Double_t inflation_x = 2.;
-		    Double_t inflation_y = 2.;
-		    P_cov(0,0) = P_cov(0,0) * inflation_x;
-		    P_cov(1,1) = P_cov(1,1) * inflation_y;
-		    P_cov(0,1) = P_cov(0,1) * sqrt(inflation_x*inflation_y);
-		    P_cov(1,0) = P_cov(1,0) * sqrt(inflation_x*inflation_y);
-
+			}
+			
+			P_cov(2,2) = ang_err_targ_x * ang_err_targ_x;
+			P_cov(3,3) = ang_err_targ_y * ang_err_targ_y;
+			P_cov(4,4) = qp_err * qp_err;			
+		    
 			// Apply the loosened angular variance floor (~0.5 mrad floor to give small angles room)
 			if(P_cov(2,2) < 2.5e-7) P_cov(2,2) = 2.5e-7; 
 			if(P_cov(3,3) < 2.5e-7) P_cov(3,3) = 2.5e-7;
 			
+			enforceSymmetry(P_cov);
+	  
 		}
 		else 
 		{
 			return 10;
 		}
 	}
-
     
     // --- STEP 3: FORWARD FILTER ---
     for (Int_t i = 0; i < (Int_t)gSetup->GetArray().size(); ++i) {
@@ -2720,16 +2803,51 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
         R3BHit* hit = gSetup->GetHit(det->GetDetectorName().Data(), hitIndex);
         if (!hit) continue;
 
-       // cout<<"Propagate forward1 to det: "<<det->GetDetectorName()<<" "<<charge<<endl;
+        if(writeout){
+			cout<<"Propagate forward to det: "<<det->GetDetectorName()<<endl;
+		}
+			
         gProp->PropagateToDetectorForward(gCandidate, det, P_cov);
-        Double_t weight = (kTarget == det->section || det->GetDetectorName() == "tofd") ? 0.5 : 1.0;
-        Double_t sigma_E_squared = 0.0;
-        if (gEnergyLoss) {
-            sigma_E_squared = weight * det->GetEnergyLossStraggling(gCandidate);
-            gCandidate->PassThroughDetector(det, weight); 
-        }
+        
+        det->GlobalToLocal(gCandidate->GetPosition(), x_lprime, y_lprime);
+        det->GlobalToLocalMomentum(gCandidate->GetMomentum(), p_lprime); 
+		Double_t angle_x = p_lprime.X()/p_lprime.Z();
+		Double_t angle_y = p_lprime.Y()/p_lprime.Z();
 
-        det->GlobalToLocal(gCandidate->GetPosition(), x_l, y_l);
+		if(writeout){
+			cout<<"After propagation x,y: "<<x_lprime<<", "<<y_lprime<<endl;
+			cout<<"After propagation px,py,pz: "<<p_lprime.X()<<", "<<
+			p_lprime.Y()<<", "<<p_lprime.Z()<<endl;
+			cout<<"After propagation angle x/y: "<<angle_x<<", "<<angle_y<<endl;
+		}
+		if(writeout){
+			cout<<"After propag P_cov diagonal: "<<P_cov(0,0)<<", "<<P_cov(1,1)<<", "<<P_cov(2,2)<<", "<<
+			P_cov(3,3)<<", "<<P_cov(4,4)<<endl;
+			cout<<"After propag P_cov off-diag: "<<P_cov(0,1)<<", "<<P_cov(0,2)<<", "<<P_cov(1,3)<<", "<<
+			P_cov(0,4)<<", "<<P_cov(2,4)<<endl;
+		}
+
+        Double_t weight = 1.0;
+		Double_t detthickness = det->thickness;
+		if(kTarget == det->section){
+			weight = 0.5 ;
+		}
+		if(det->GetDetectorName() == "tofd"){
+			 weight = 0.5;
+			 detthickness = det->thickness;
+		 }
+		Double_t sigma_E_squared = 0.0;
+		if (gEnergyLoss)
+		{
+			sigma_E_squared = weight * det->GetEnergyLossStraggling(gCandidate);
+			gCandidate->PassThroughDetector(det, weight);               
+		}                                                   
+		
+		x_l = x_lprime + detthickness*angle_x;
+		y_l = y_lprime + detthickness*angle_y;
+		
+		//det->GlobalToLocal(gCandidate->GetPosition(), x_l, y_l);
+
         det->GlobalToLocalMomentum(gCandidate->GetMomentum(), p_l);
         x_state(0,0) = x_l; x_state(1,0) = y_l;
         x_state(2,0) = p_l.X() / p_l.Z(); x_state(3,0) = p_l.Y() / p_l.Z();
@@ -2737,13 +2855,39 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
          if (std::abs(x_state(4,0)) < 1e-6 || std::abs(x_state(2,0)) > 5.0 || std::abs(x_state(3,0)) > 5.0) {
 			return 10;
 		}
+		if(writeout){
+			cout<<"After PassThrough x,y: "<<x_l<<", "<<y_l<<endl;
+			cout<<"After PassThrough px,py,pz: "<<p_l.X()<<", "<<
+			p_l.Y()<<", "<<p_l.Z()<<endl;
+			cout<<"After PassThrough angle x/y: "<<x_state(2,0)<<", "<<x_state(3,0)<<endl;
+		}
+			
+		// Define a 5x5 transport matrix initialized as an Identity matrix
+		TMatrixD F_det(5, 5);
+		F_det.UnitMatrix();
+
+		// Set the drift components for x and y
+		F_det(0, 2) = detthickness; // x depends on tx over distance L
+		F_det(1, 3) = detthickness; // y depends on ty over distance L
+
+		// Update the covariance matrix using standard matrix multiplication: P_new = F * P * F^T
+		P_cov = F_det * P_cov * TMatrixD(TMatrixD::kTransposed, F_det);
+
         enforceSymmetry(P_cov);
+        
+		if(writeout){
+			cout<<"After pass through P_cov diagonal: "<<P_cov(0,0)<<", "<<P_cov(1,1)<<", "<<P_cov(2,2)<<", "<<
+			P_cov(3,3)<<", "<<P_cov(4,4)<<endl;
+			cout<<"After pass through P_cov off-diag: "<<P_cov(0,1)<<", "<<P_cov(0,2)<<", "<<P_cov(1,3)<<", "<<
+			P_cov(0,4)<<", "<<P_cov(2,4)<<endl;
+		}
 
         Double_t L_over_X0 = weight * det->thickness / rad_length;
         Double_t p_tot = gCandidate->GetMomentum().Mag();
         Double_t E_tot = TMath::Sqrt(p_tot * p_tot + mass * mass);
         computeProcessNoise(Q_mat, L_over_X0, x_state(4,0), p_tot / E_tot, p_tot, mass, 
                             sigma_E_squared, x_state(2,0), x_state(3,0), det->thickness,charge);
+        
         P_cov += Q_mat;
 
 		if(i >= istart){
@@ -2754,7 +2898,7 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 			if (det->GetDetectorName() == "tofd") {
 				H_mat(0,0) = 1.0; H_mat(1,1) = 1.0;
 				R_noise(0,0) = det->res_x * det->res_x * 4.0 / 12.0;
-				R_noise(1,1) = det->res_y * det->res_y * (helium ? 9.0 : 1.0);
+				R_noise(1,1) = det->res_y * det->res_y * (helium ? 4.0 : 1.0);
 				z_meas(0,0) = hit->GetX(); z_meas(1,0) = hit->GetY();
 			} else if (kTarget == det->section) { 
 				H_mat(0,0) = 1.0; H_mat(1,1) = 1.0;
@@ -2789,6 +2933,13 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 			}
 			josephFormUpdate(P_cov, K_gain, H_mat, R_noise, enforceSymmetry);
 		       
+		    if(writeout){
+				cout<<"After update P_cov diagonal: "<<P_cov(0,0)<<", "<<P_cov(1,1)<<", "<<P_cov(2,2)<<", "<<
+				P_cov(3,3)<<", "<<P_cov(4,4)<<endl;
+				cout<<"After update P_cov off-diag: "<<P_cov(0,1)<<", "<<P_cov(0,2)<<", "<<P_cov(1,3)<<", "<<
+				P_cov(0,4)<<", "<<P_cov(2,4)<<endl;
+			}
+	
 			//TMatrixD chi2_inc = TMatrixD(TMatrixD::kTransposed, residual) * S_inv * residual;
 			TMatrixD R_inv = R_noise;
 			// Perform safe inversion check
@@ -2796,14 +2947,12 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 				cout<<"For charge = "<<charge<<" SafeInvertMatrix failed for r_inv in forward2"<<endl;
 				continue; 
 			}
-			//R_inv.Invert();
 			TMatrixD residual_updated = z_meas - (H_mat * x_state);         
 			TMatrixD chi2_inc = TMatrixD(TMatrixD::kTransposed, residual_updated) * R_inv * residual_updated;
 			chi2_third += chi2_inc(0,0);
 		
 			history[i-istart].x_fwd = x_state;
-			history[i-istart].P_fwd = P_cov;
-		
+			history[i-istart].P_fwd = P_cov;	
 		}
 		
         Double_t ptot_new = TMath::Abs(charge) / x_state(4,0);
@@ -2816,9 +2965,15 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
         gCandidate->SetPosition(pos_new_global);
         gCandidate->SetMomentum(p_new_global);
         gCandidate->SetBeta(p_new_global.Mag() / TMath::Sqrt(p_new_global.Mag() * p_new_global.Mag() + mass * mass));
+        
+        if(writeout){
+			cout<<"Updated position: "<<x_state(0,0)<<", "<<x_state(1,0)<<endl;
+			cout<<"Updated momentum: "<<p_new_local.X()<<", "<<p_new_local.Y()<<", "<<p_new_local.Z()<<endl;
+			cout<<"Updated angles: "<<x_state(2,0)<<", "<<x_state(3,0)<<endl;
+		}
     }
     
-   // cout<<"FOURTH STEP FOR CHARGE: "<<charge<<endl;
+    if(writeout)cout<<"Second passage, backward tracking"<<endl;
     
     // --- STEP 4: BACKWARD FILTER ---
     gCandidate->SetMomentum(-p_new_global);
@@ -2826,52 +2981,79 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
     gCandidate->SetBeta(p_new_global.Mag() / TMath::Sqrt(p_new_global.Mag() * p_new_global.Mag() + mass * mass));
     gCandidate->SetCharge(-charge);
    
-    // Set spatial variances strictly to TOFD measurement resolution
-		P_cov(0,0) = dx_tofd * dx_tofd;  // Var(x) at TOFD
-		P_cov(1,1) = dy_tofd * dy_tofd;  // Var(y) at TOFD
-		// Inherit angular & momentum variances from forward pass, inflated by a factor (e.g., 2.0 - 4.0)
-		// This keeps the physical scale while allowing the backward filter freedom to adjust
-		inflation_angle    = 0.99; // Increases Var(tx), Var(ty)
-		inflation_momentum = 0.99; // Increases Var(q/p) 
-		if(helium){
-			inflation_angle    = 0.99;
-			inflation_momentum = 0.99;
-		}
-		// Apply scale factors to state components:
-		// Index 0,1 (x,y) -> scale 1.0
-		// Index 2,3 (tx,ty) -> scale sqrt(c_ang)
-		// Index 4 (q/p)    -> scale sqrt(c_mom)
-		Double_t scale1[5] = {1.0, 1.0, 
-			std::sqrt(inflation_angle), 
-			std::sqrt(inflation_angle), 
-			std::sqrt(inflation_momentum)};
-		// Scale all off-diagonal terms consistently: P_ij_new = P_ij_old * scale[i] * scale[j]
-		for (int i = 0; i < 5; ++i) {
-			for (int j = 0; j < 5; ++j) {
-				if (i < 2 && j < 2) continue; // Keep spatial overrides (0,0) and (1,1) intact
-				P_cov(i,j) *= scale1[i] * scale1[j];
-			}
-		}
+// Set spatial variances strictly to TOFD measurement resolution
+	P_cov(0,0) = dx_tofd * dx_tofd;  // Var(x) at TOFD
+	P_cov(1,1) = dy_tofd * dy_tofd;  // Var(y) at TOFD	
+	// Spatial axes (x and y) are measured independently by the detector, 
+	//    so their cross-covariance should be zeroed out.
+//	P_cov(0,1) = 0.0;
+//	P_cov(1,0) = 0.0;
+//	P_cov(0,3) = P_cov(3,0) = 0.;
+//	P_cov(1,2) = P_cov(2,1) = 0.;
+//	P_cov(0,2) = P_cov(2,0) = 0.; 
+//	P_cov(1,3) = P_cov(3,1) = 0.;
 	
-    TMatrixD P_cov_at_target(5,5); P_cov_at_target.Zero();
+	 enforceSymmetry(P_cov);
+	 
+	 if(writeout){
+		cout<<"Start P_cov diagonal: "<<P_cov(0,0)<<", "<<P_cov(1,1)<<", "<<P_cov(2,2)<<", "<<
+		P_cov(3,3)<<", "<<P_cov(4,4)<<endl;
+		cout<<"Start P_cov off-diag: "<<P_cov(0,1)<<", "<<P_cov(0,2)<<", "<<P_cov(1,3)<<", "<<
+		P_cov(0,4)<<", "<<P_cov(2,4)<<endl;
+	}
 
     for (Int_t i = (Int_t)gSetup->GetArray().size() - 1; i >= 0; --i) {
         auto det = gSetup->GetArray().at(i);  
         Int_t hitIndex = gCandidate->GetHitIndexByName(det->GetDetectorName().Data());
         if (hitIndex < 0) continue;
         R3BHit* hit = gSetup->GetHit(det->GetDetectorName().Data(), hitIndex);
-        if (!hit) continue;
+        if (!hit) continue;        
+			
+		if(writeout){
+			cout<<"Propagate backward to det: "<<det->GetDetectorName()<<endl;
+		}
+			
+		gProp->PropagateToDetectorBackward(gCandidate, det, P_cov);
+		
+        det->GlobalToLocal(gCandidate->GetPosition(), x_lprime, y_lprime);
+        det->GlobalToLocalMomentum(gCandidate->GetMomentum(), p_lprime); 
+		Double_t angle_x = p_lprime.X()/p_lprime.Z();
+		Double_t angle_y = p_lprime.Y()/p_lprime.Z();
 
-        //cout<<"Propagate backward1 to det: "<<det->GetDetectorName()<<" "<<charge<<endl;
-        gProp->PropagateToDetectorBackward(gCandidate, det, P_cov);
-        Double_t weight = (kTarget == det->section || det->GetDetectorName() == "tofd") ? 0.5 : 1.0;
-        Double_t sigma_E_squared = 0.0;
-        if (gEnergyLoss) {
-            sigma_E_squared = weight * det->GetEnergyLossStraggling(gCandidate);
-            gCandidate->PassThroughDetectorBackward(det, weight); 
-        }
+		if(writeout){
+			cout<<"After propagation x,y: "<<x_lprime<<", "<<y_lprime<<endl;
+			cout<<"After propagation px,py,pz: "<<p_lprime.X()<<", "<<
+			p_lprime.Y()<<", "<<p_lprime.Z()<<endl;
+			cout<<"After propagation angle x/y: "<<angle_x<<", "<<angle_y<<endl;
+		}		  
+		if(writeout){
+			cout<<"After propag P_cov diagonal: "<<P_cov(0,0)<<", "<<P_cov(1,1)<<", "<<P_cov(2,2)<<", "<<
+			P_cov(3,3)<<", "<<P_cov(4,4)<<endl;
+			cout<<"After propag P_cov off-diag: "<<P_cov(0,1)<<", "<<P_cov(0,2)<<", "<<P_cov(1,3)<<", "<<
+			P_cov(0,4)<<", "<<P_cov(2,4)<<endl;
+		}  
 
-        det->GlobalToLocal(gCandidate->GetPosition(), x_l, y_l);
+		Double_t weight = 1.0;
+		Double_t detthickness = det->thickness;
+		if(kTarget == det->section){
+			weight = 0.5 ;
+			detthickness = det->thickness;
+		}
+		if(det->GetDetectorName() == "tofd"){
+			 weight = 0.5;
+			 detthickness = det->thickness;
+		 }
+		Double_t sigma_E_squared = 0.0;
+		if (gEnergyLoss)
+		{
+			sigma_E_squared = weight * det->GetEnergyLossStraggling(gCandidate);
+			gCandidate->PassThroughDetectorBackward(det, weight);               
+		}                                                   
+		
+		x_l = x_lprime + detthickness*angle_x;
+		y_l = y_lprime + detthickness*angle_y;
+		
+		//det->GlobalToLocal(gCandidate->GetPosition(), x_l, y_l);
         det->GlobalToLocalMomentum(gCandidate->GetMomentum(), p_l);
         x_state(0,0) = x_l; x_state(1,0) = y_l;
         x_state(2,0) = p_l.X() / p_l.Z(); x_state(3,0) = p_l.Y() / p_l.Z();
@@ -2879,13 +3061,39 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
          if (std::abs(x_state(4,0)) < 1e-6 || std::abs(x_state(2,0)) > 5.0 || std::abs(x_state(3,0)) > 5.0) {
 			return 10;
 		}
+		if(writeout){
+			cout<<"After PassThrough x,y: "<<x_l<<", "<<y_l<<endl;
+			cout<<"After PassThrough px,py,pz: "<<p_l.X()<<", "<<
+			p_l.Y()<<", "<<p_l.Z()<<endl;
+			cout<<"After PassThrough angle x/y: "<<x_state(2,0)<<", "<<x_state(3,0)<<endl;
+		}
+			
+		// Define a 5x5 transport matrix initialized as an Identity matrix
+		TMatrixD F_det(5, 5);
+		F_det.UnitMatrix();
+
+		// Set the drift components for x and y
+		F_det(0, 2) = detthickness; // x depends on tx over distance L
+		F_det(1, 3) = detthickness; // y depends on ty over distance L
+
+		// Update the covariance matrix using standard matrix multiplication: P_new = F * P * F^T
+		P_cov = F_det * P_cov * TMatrixD(TMatrixD::kTransposed, F_det);
+
         enforceSymmetry(P_cov);
+        
+        if(writeout){
+			cout<<"After pass through P_cov diagonal: "<<P_cov(0,0)<<", "<<P_cov(1,1)<<", "<<P_cov(2,2)<<", "<<
+			P_cov(3,3)<<", "<<P_cov(4,4)<<endl;
+			cout<<"After pass through P_cov off-diag: "<<P_cov(0,1)<<", "<<P_cov(0,2)<<", "<<P_cov(1,3)<<", "<<
+			P_cov(0,4)<<", "<<P_cov(2,4)<<endl;
+		}
 
         Double_t L_over_X0 = weight * det->thickness / rad_length;
         Double_t p_tot_GeV = gCandidate->GetMomentum().Mag();
         Double_t E_tot = TMath::Sqrt(p_tot_GeV * p_tot_GeV + mass * mass);
         computeProcessNoise(Q_mat, L_over_X0, x_state(4,0), p_tot_GeV / E_tot, p_tot_GeV, mass, 
                             sigma_E_squared, x_state(2,0), x_state(3,0), det->thickness,charge);
+        
         P_cov += Q_mat;
         
         if(i >= istart)
@@ -2900,7 +3108,7 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 			if (det->GetDetectorName() == "tofd") {
 				H_mat(0,0) = 1.0; H_mat(1,1) = 1.0;
 				R_noise(0,0) = det->res_x * det->res_x * 4.0 / 12.0;
-				R_noise(1,1) = det->res_y * det->res_y * (helium ? 9.0 : 1.0);
+				R_noise(1,1) = det->res_y * det->res_y * (helium ? 4.0 : 1.0);
 				z_meas(0,0) = hit->GetX(); z_meas(1,0) = hit->GetY();
 			} else if (kTarget == det->section) { 
 				H_mat(0,0) = 1.0; H_mat(1,1) = 1.0;
@@ -2947,6 +3155,13 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 			}
 			josephFormUpdate(P_cov, K_gain, H_mat, R_noise, enforceSymmetry);
 			
+			if(writeout){
+			cout<<"After update P_cov diagonal: "<<P_cov(0,0)<<", "<<P_cov(1,1)<<", "<<P_cov(2,2)<<", "<<
+			P_cov(3,3)<<", "<<P_cov(4,4)<<endl;
+			cout<<"After update through P_cov off-diag: "<<P_cov(0,1)<<", "<<P_cov(0,2)<<", "<<P_cov(1,3)<<", "<<
+			P_cov(0,4)<<", "<<P_cov(2,4)<<endl;
+		}
+			
 			if(det->GetDetectorName() == "fi23a") {  
 				if (!RunWeightedMeansSmoother(history,x_fi23_smoothed, P_fi23_smoothed)) {
 					cout<<"Warning!! For charge = "<<charge<<" first smoothing failed!!"<<endl;
@@ -2954,8 +3169,7 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 				}
 				P_cov = P_fi23_smoothed ;
 				x_state = x_fi23_smoothed;
-			}  
-			
+			}  		
 		}
 
         Double_t ptot_new = TMath::Abs(charge) / x_state(4,0);
@@ -2969,99 +3183,18 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
         gCandidate->SetPosition(pos_new_global);
         gCandidate->SetMomentum(-p_new_global); 
         gCandidate->SetBeta(beta);
+        
+        if(writeout){
+			cout<<"Updated position: "<<x_state(0,0)<<", "<<x_state(1,0)<<endl;
+			cout<<"Updated momentum: "<<p_new_local.X()<<", "<<p_new_local.Y()<<", "<<p_new_local.Z()<<endl;
+			cout<<"Updated angles: "<<x_state(2,0)<<", "<<x_state(3,0)<<endl;
+		}
     }
     TVector3 p_smooth_final = -gCandidate->GetMomentum();
 	TVector3 pos_smooth_final = gCandidate->GetPosition();
-
-/*
-    //cout<<"For charge = "<<charge<<" second smoothing"<<endl;
-    x_fi23_smoothed.Zero();
-    P_target_smoothed.Zero();
-    if (!RunWeightedMeansSmoother(history,x_fi23_smoothed, P_fi23_smoothed)) {
-		cout<<"Warning!! For charge = "<<charge<<" second smoothing failed!!"<<endl;
-		return 10; // Smoothing failed due to singular prediction matrix
-	}
-       
-	J.UnitMatrix();
-	J(0,2) = -dz; // x0 = x_det1 - L * tx
-	J(1,3) = -dz; // y0 = y_det1 - L * ty
-	J(2,4) = + d_tx_dqp_constant; // dtx / d(q/p)  <-- Physical GLAD bending term
-	J(0,4) = - d_x0_dqp_constant;// dx / d(q/p) lever-arm term
-	
-	// Reconstruct target covariance matrix via linear error propagation
-	//P_target_smoothed = J * P_fi23_smoothed * J.T();
-	// Convert smoothed det1 state vector back to physical global momentum & position
-	
-	if(istart == 1)
-	{
-		// Reconstruct target covariance matrix via linear error propagation
-		P_target_smoothed = J * P_fi23_smoothed * J.T();
-	//  Extract smoothed state at det1
-		Double_t x_det1  = x_fi23_smoothed(0,0);
-		Double_t y_det1  = x_fi23_smoothed(1,0);
-		Double_t tx_det1 = x_fi23_smoothed(2,0);
-		Double_t ty_det1 = x_fi23_smoothed(3,0);
-		Double_t qp      = x_fi23_smoothed(4,0); // Signed charge / momentum
-		
-		// Reconstruct true physical state at target (z = 0)
-		Double_t tx_target = tx_det1 + qp * d_tx_dqp_constant ; // Corrected slope at target!
-		Double_t ty_target = ty_det1;                 // Non-bending plane
-
-		Double_t x0_smoothed = x_det1 - dz * tx_det1 - qp * d_x0_dqp_constant ; // No more diffx!
-		Double_t y0_smoothed = y_det1 - dz * ty_det1;               // No more diffy!
-
-		pos_smooth_final.SetXYZ(x0_smoothed, y0_smoothed, 0.0);
-
-		// Reconstruct momentum vector at target using tx_target
-		Double_t ptot_smooth_final = TMath::Abs(charge) / qp;
-		Double_t pz_smooth_final   = ptot_smooth_final / 
-									 TMath::Sqrt(1.0 + tx_target * tx_target + ty_target * ty_target);
-
-		p_smooth_final.SetXYZ(tx_target * pz_smooth_final, 
-							 ty_target * pz_smooth_final, 
-							 pz_smooth_final);
-	}
-	else if(istart == 0)
-	{
-		P_target_smoothed = P_fi23_smoothed;
-		Double_t tx_smooth_final     = x_fi23_smoothed(2,0);
-		Double_t ty_smooth_final     = x_fi23_smoothed(3,0);
-
-		Double_t ptot_smooth_final   = TMath::Abs(charge) / x_fi23_smoothed(4,0);
-		Double_t pz_smooth_final     = ptot_smooth_final / 
-									 TMath::Sqrt(1.0 + tx_smooth_final * tx_smooth_final + 
-									 ty_smooth_final * ty_smooth_final);
-		p_smooth_final.SetXYZ(tx_smooth_final * pz_smooth_final, ty_smooth_final * pz_smooth_final, pz_smooth_final);
-		Double_t x0_smoothed = x_fi23_smoothed(0,0) ;
-		Double_t y0_smoothed = x_fi23_smoothed(1,0) ;
-		pos_smooth_final.SetXYZ(x0_smoothed, y0_smoothed, 0.);
-	}*/
-	/*else
-		{
-			Double_t x_He_fi23a = x_fi23_smoothed(0,0) - diffx;
-			Double_t y_He_fi23b = x_fi23_smoothed(1,0) - diffy;
-
-			// Exact directional tangents across the vacuum drift space
-			Double_t tx_He_true = (x_He_fi23a - x0_start) / dz;
-			double ty_He_true = (y_He_fi23b - y0_start) / dz;
-
-			// 3Reconstruct Momentum Vector for Helium
-			// (p_mag comes from Helium's smoothed momentum magnitude from the GLAD field fit)
-			Double_t p_mag = TMath::Abs(charge) / x_fi23_smoothed(4,0); 
-			Double_t norm  = std::sqrt(1.0 + tx_He_true * tx_He_true + ty_He_true * ty_He_true);
-
-			Double_t pz_He = p_mag / norm;
-			Double_t px_He = pz_He * tx_He_true;
-			Double_t py_He = pz_He * ty_He_true;
-			p_smooth_final.SetXYZ(px_He,py_He,pz_He);
-			
-			Double_t x0_test = x_He_fi23a - dz * x_fi23_smoothed(2,0);
-			Double_t y0_test = y_He_fi23b - dz * x_fi23_smoothed(3,0);
-			
-			pos_smooth_final.SetXYZ(x0_test,y0_test,0.);
-			
-		} */         
-	
+    P_target_smoothed = P_cov;
+ 
+      
 	    // Calculate chi2, residuals and pulls:
 	// Ensure setup and history align
 	if ((Int_t)history.size() != (Int_t)gSetup->GetArray().size()-istart) {
@@ -3146,8 +3279,14 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 			}
 		}
 	}
-	
-    // --- FINAL REGISTRATION---
+	if(writeout){
+			cout<<"P_target_smoothed diagonal: "<<P_target_smoothed(0,0)<<", "<<P_target_smoothed(1,1)<<", "<<P_target_smoothed(2,2)<<", "<<
+			P_target_smoothed(3,3)<<", "<<P_target_smoothed(4,4)<<endl;
+			cout<<"P_target_smoothed off-diag: "<<P_target_smoothed(0,1)<<", "<<P_target_smoothed(0,2)<<", "<<P_target_smoothed(1,3)<<", "<<
+			P_target_smoothed(0,4)<<", "<<P_target_smoothed(2,4)<<endl;
+		}
+		
+    // --- FINAL REGISTRATION---   
     gCandidate->SetStartMomentum(p_smooth_final);
     gCandidate->SetStartPosition(pos_smooth_final);
     gCandidate->SetStartBeta(p_smooth_final.Mag() / TMath::Sqrt(p_smooth_final.Mag() * p_smooth_final.Mag() + mass * mass));
@@ -3156,15 +3295,16 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
     gCandidate->SetTargetCovariance(P_target_smoothed);
     gCandidate->Reset();   
   
- /*  	
-	cout<<"*** New fragment ****** "<<endl;
-    cout<<"*** Charge: "<<gCandidate->GetCharge()<<endl;
-    cout<<"*** Position: "<<gCandidate->GetStartPosition().X()<<", "<<gCandidate->GetStartPosition().Y()<<", "<<gCandidate->GetStartPosition().Z()<<endl;
-    cout<<"*** Momentum: "<<gCandidate->GetStartMomentum().X()<<", "<<gCandidate->GetStartMomentum().Y()<<", "<<gCandidate->GetStartMomentum().Z()<<endl;
-    cout<<"*** Beta: "<<gCandidate->GetStartBeta()<<endl;
-    cout<<"*** Chi2: "<<chi2<<", "<<chi2_first<<", "<<chi2_second<<", "<<chi2_third<<" "<<chi2_fourth<<endl;
-*/
-    //cout<<"FINISHED IN KF FOR CHARGE: "<<charge<<endl;
+	if(writeout)
+	{
+		cout<<"*** New fragment ****** "<<endl;
+		cout<<"*** Charge: "<<gCandidate->GetCharge()<<endl;
+		cout<<"*** Position: "<<gCandidate->GetStartPosition().X()<<", "<<gCandidate->GetStartPosition().Y()<<", "<<gCandidate->GetStartPosition().Z()<<endl;
+		cout<<"*** Momentum: "<<gCandidate->GetStartMomentum().X()<<", "<<gCandidate->GetStartMomentum().Y()<<", "<<gCandidate->GetStartMomentum().Z()<<endl;
+		cout<<"*** Beta: "<<gCandidate->GetStartBeta()<<endl;
+		cout<<"*** Chi2: "<<chi2<<", "<<chi2_first<<", "<<chi2_second<<", "<<chi2_third<<" "<<chi2_fourth<<endl;
+	}
+    
     if (chi2 > 1.e6) status = 10;
     return status;
 }

@@ -1553,8 +1553,7 @@ void R3BFragmentTrackerS494::Exec(const Option_t*)
                                 if ((l > 0 && abs(fi23b->hits.at(ifi23b)->GetY()) < fyfibcut) ||
                                     (l < 2 && ifi23b >= 0 && !fi23b->free_hit[ifi23b]) ||
                                     (l == 2 && ((ifi23b >= 0 && !fi23b->free_hit[ifi23b]) ||
-                                                abs(det_hit_yC[2] - fi23b->hits.at(ifi23b)->GetY()) <
-                                                    dfib))) // if the hit was used already, continue
+                                     abs(det_hit_yC[2] - fi23b->hits.at(ifi23b)->GetY()) < dfib))) // if the hit was used already, continue
                                 {
                                     if (debug_loopin)
                                         cout << "left - Fi23b hit : " << l << "; " << fi23b->hits.at(ifi23b)->GetY()
@@ -1573,15 +1572,15 @@ void R3BFragmentTrackerS494::Exec(const Option_t*)
                                     (postofd.Y() - foffset + fslope * ltofd * pos23b.Y() / (z_tp - pos23b.Z())) /
                                     (1. + fslope * ltofd / (z_tp - pos23b.Z()));
                                 y0 = pos23b.Y() - pos23b.Z() * (y_tp - pos23b.Y()) / (z_tp - pos23b.Z());
-                              //  y0 = y0C;
-                               // y0 = 0.;
+                               // y0 = y0C;
+                               //y0 = 0.;
 
                                 // reject fib23b hits that don't correspond to tofdy:
-                                if (abs(y0) > 1.4)
+                               /* if (abs(y0) > 1.4)
                                 {
                                     ifi23b += 1;
                                     continue;
-                                }
+                                }*/
                                 do // fi23a
                                 {
                                     if (ifi23a >= 0)
@@ -1593,8 +1592,7 @@ void R3BFragmentTrackerS494::Exec(const Option_t*)
                                         (l < 2 && ifi23a >= 0 && !fi23a->free_hit[ifi23a]) ||
                                         (l == 2 &&
                                          ((ifi23a >= 0 && !fi23a->free_hit[ifi23a]) ||
-                                          std::abs(det_hit_xC[1] - fi23a->hits.at(ifi23a)->GetX()) <
-                                              dfib))) //(ifi23a >= 0 && !fi23a->free_hit[ifi23a]) // if the hit
+                                          std::abs(det_hit_xC[1] - fi23a->hits.at(ifi23a)->GetX()) < dfib))) //(ifi23a >= 0 && !fi23a->free_hit[ifi23a]) // if the hit
                                                       // was used already, continue
                                     {
                                         if (debug_loopin)
@@ -1623,11 +1621,11 @@ void R3BFragmentTrackerS494::Exec(const Option_t*)
 											//cout<<"Left side: "<<l<<", "<<test_px<<", "<<test_py<<endl;
 												if (l < 2)
 												{
-													x0 = test_x;
+													x0 = test_x;;
 													px0_beam = test_px;
 													py0_beam = test_py;
 													px0_cand = 0.0;
-													py0_cand = 0.0;
+													py0_cand =0.0;
 													pz0_cand = p0;
 													Double_t ptot_cand =
 														sqrt(px0_cand * px0_cand + py0_cand * py0_cand + pz0_cand * pz0_cand);
@@ -1844,11 +1842,11 @@ void R3BFragmentTrackerS494::Exec(const Option_t*)
 									//y0 = y0C;	
 									//y0 = 0.;							
                                 // reject fib23b hits that don't correspond to tofdy:
-                                if (abs(y0) > 1.4)
+                               /* if (abs(y0) > 1.4)
                                 {
                                     ifi23b += 1;
                                     continue;
-                                }
+                                }*/
 
                                 do // fi23a
                                 {

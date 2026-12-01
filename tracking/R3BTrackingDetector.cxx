@@ -253,7 +253,7 @@ Double_t R3BTrackingDetector::GetEnergyLoss(const R3BTrackingParticle* particle)
     
     //cout<<"ELOSS TEST: "<<eloss<<" "<<deltaE_MPV<<endl;
     //eloss = deltaE_MPV;
-
+    //cout<<"dE = "<<eloss<<endl;
     return eloss;
 }
 

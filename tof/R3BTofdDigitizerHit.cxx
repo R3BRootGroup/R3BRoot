@@ -247,12 +247,15 @@ void R3BTofdDigitizerHit::Exec(Option_t* opt)
                     */
                     // add to HitData and introduce smearing of y-position, time and energy loss
 
-                    LOG(debug) << "Hit Tofd: ch = " << channel << " paddle = " << paddle_number << " x = " << x_local
-                               << " y = " << y_local << " t = " << Time[channel] << " eloss = " << Energy_Loss[channel];
-
+                    
                     //                    if(channel < 200)
 
                     Int_t qcharge = (int)(88.339847 * Energy_Loss[channel] + 1.5039877 + 0.5);
+                    
+                    LOG(debug) << "Hit Tofd: ch = " << channel << " paddle = " << paddle_number << " x = " << x_local
+                               << " y = " << y_local << " t = " << Time[channel] << " eloss = " << Energy_Loss[channel]
+                               <<", charge: "<<qcharge;
+
 
                     gRandom->SetSeed(0);
 
