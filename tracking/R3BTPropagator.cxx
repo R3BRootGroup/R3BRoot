@@ -419,7 +419,9 @@ Bool_t R3BTPropagator::PropagateToPlaneForwardRTS(R3BTrackingParticle* particle,
             if(writeout) cout<< "Propagating to detector-plane using RK4. " << endl;
             tpos = particle->GetPosition();
         
-            result = PropagateToPlaneRKForward(particle, v1, v2, v3, F_accumulator);
+            //result = PropagateToPlaneRKKF5Part(particle, v1, v2, v3, F_accumulator);
+            result = PropagateToPlaneRKKFAnalytical(particle, v1, v2, v3, F_accumulator);
+            
         
     	    F_net = F_accumulator * F_net;
 			if(writeout) cout<<"F_accumulator: "<<F_accumulator.Determinant()<<" "<<F_accumulator(0,2)<<" "<<F_accumulator(1,3)<<endl;
@@ -445,7 +447,8 @@ Bool_t R3BTPropagator::PropagateToPlaneForwardRTS(R3BTrackingParticle* particle,
         if(writeout) cout<<"Propagating to the exit of magnetic field."<<endl;
         tpos = particle->GetPosition();
         
-        result = PropagateToPlaneRKForward(particle, fPlane2[0], fPlane2[1], fPlane2[2], F_accumulator);
+        //result = PropagateToPlaneRKKF5Part(particle, fPlane2[0], fPlane2[1], fPlane2[2], F_accumulator);
+        result = PropagateToPlaneRKKFAnalytical(particle, fPlane2[0], fPlane2[1], fPlane2[2], F_accumulator);
         
 	    F_net = F_accumulator * F_net;
         if(writeout) cout<<"F_accumulator: "<<F_accumulator.Determinant()<<" "<<F_accumulator(0,2)<<" "<<F_accumulator(1,3)<<endl;
@@ -490,7 +493,7 @@ Bool_t R3BTPropagator::PropagateToPlaneForwardRTS(R3BTrackingParticle* particle,
             l1->Draw();
         }
 
-        step = (intersect - particle->GetPosition()).Mag(); // * 0.1;
+        step = (intersect - particle->GetPosition()).Mag();
 
         particle->SetPosition(intersect);
         particle->AddStep(step);
@@ -654,7 +657,8 @@ Bool_t R3BTPropagator::PropagateToPlaneForward(R3BTrackingParticle* particle,
             if(writeout) cout<< "Propagating to detector-plane using RK4. " << endl;
             tpos = particle->GetPosition();
         
-            result = PropagateToPlaneRKForward(particle, v1, v2, v3, F_accumulator);
+            //result = PropagateToPlaneRKKF5Part(particle, v1, v2, v3, F_accumulator);
+			result = PropagateToPlaneRKKFAnalytical(particle, v1, v2, v3, F_accumulator);
         
     	    P_cov = F_accumulator * P_cov * TMatrixD(TMatrixD::kTransposed, F_accumulator);
 	    
@@ -677,7 +681,8 @@ Bool_t R3BTPropagator::PropagateToPlaneForward(R3BTrackingParticle* particle,
         if(writeout) cout<<"Propagating to the exit of magnetic field."<<endl;
         tpos = particle->GetPosition();
         
-        result = PropagateToPlaneRKForward(particle, fPlane2[0], fPlane2[1], fPlane2[2], F_accumulator);
+        //result = PropagateToPlaneRKKF5Part(particle, fPlane2[0], fPlane2[1], fPlane2[2], F_accumulator);
+        result = PropagateToPlaneRKKFAnalytical(particle, fPlane2[0], fPlane2[1], fPlane2[2], F_accumulator);
         
 	    P_cov = F_accumulator * P_cov * TMatrixD(TMatrixD::kTransposed, F_accumulator);
 	    
@@ -719,7 +724,7 @@ Bool_t R3BTPropagator::PropagateToPlaneForward(R3BTrackingParticle* particle,
             l1->Draw();
         }
 
-        step = (intersect - particle->GetPosition()).Mag(); // * 0.1;
+        step = (intersect - particle->GetPosition()).Mag(); 
 
         particle->SetPosition(intersect);
         particle->AddStep(step);
@@ -841,35 +846,6 @@ Bool_t R3BTPropagator::PropagateToPlaneBackward(R3BTrackingParticle* particle,
 			if(writeout) cout<<"P_cov(0,0): "<<P_cov(0,0)<<endl;
 		}
 	}
-    /*    
-        if(writeout) cout << "Propagating  upstream  to the exit of magnetic field."<<endl;
-		if (fVis)
-		{
-			TLine* l1 = new TLine(-particle->GetX(), particle->GetZ(), -intersect.X(), intersect.Z());
-			l1->Draw();
-		}
-		
-		step = (intersect - particle->GetPosition()).Mag();
-		particle->SetPosition(intersect);
-		particle->AddStep(step);
-		if(writeout) cout<<"After step= "<<step<<endl;
-		if(writeout) cout<<"Particle position: "<<particle->GetPosition().X()<<" "<<particle->GetPosition().Y()<<" "<<particle->GetPosition().Z()<<endl;
-		if(writeout) cout<<"Particle momentum: "<<particle->GetMomentum().X()<<" "<<particle->GetMomentum().Y()<<" "<<particle->GetMomentum().Z()<<endl;
-		if(writeout) cout<<"Particle charge: "<<particle->GetCharge()<<endl;           
-	   
-		// Linear Covariance Update for the step to the magnet boundary
-		pos_end = particle->GetPosition();
-		TVector3 pos_diff = pos_end - pos_start;
-        TVector3 pos_def_local = TransformGlobalToLocalPlane(pos_diff, v1, v2, v3);
-		F_linear.UnitMatrix();
-		F_linear(0, 2) = pos_def_local.Z();
-		F_linear(1, 3) = pos_def_local.Z();
-		P_cov = F_linear * P_cov * TMatrixD(TMatrixD::kTransposed, F_linear);     
-		
-		if(writeout) cout<<"P_cov(0,0): "<<P_cov(0,0)<<endl;
-		
-        return kTRUE;        
-    */
 
     // =====================================================================
     // MAGNETIC FIELD INTERIOR (Runge-Kutta Engine)
@@ -895,7 +871,8 @@ Bool_t R3BTPropagator::PropagateToPlaneBackward(R3BTrackingParticle* particle,
         {
 			
             if(writeout) cout << "Propagating to detector-plane using RK4 .";
-            result = PropagateToPlaneRKBackward(particle, v1, v2, v3, F_accumulator);
+           // result = PropagateToPlaneRKKF5Part(particle, v1, v2, v3, F_accumulator);
+            result = PropagateToPlaneRKKFAnalytical(particle, v1, v2, v3, F_accumulator);
             
 		    P_cov = F_accumulator * P_cov * TMatrixD(TMatrixD::kTransposed, F_accumulator);
 		    
@@ -916,7 +893,8 @@ Bool_t R3BTPropagator::PropagateToPlaneBackward(R3BTrackingParticle* particle,
         
         // Otherwise, propagate all the way through to the field entrance plane, this never happens, as field goes beyond target.
         if(writeout) cout << "Propagating to entrance of magnetic field. This should not happen!!!";
-        result = PropagateToPlaneRKBackward(particle, fPlane1[0], fPlane1[1], fPlane1[2], F_accumulator);
+        //result = PropagateToPlaneRKKF5Part(particle, fPlane1[0], fPlane1[1], fPlane1[2], F_accumulator);
+        result = PropagateToPlaneRKKFAnalytical(particle, fPlane1[0], fPlane1[1], fPlane1[2], F_accumulator);
         
 		P_cov = F_accumulator * P_cov * TMatrixD(TMatrixD::kTransposed, F_accumulator);
 		    
@@ -988,147 +966,8 @@ Bool_t R3BTPropagator::PropagateToPlaneBackward(R3BTrackingParticle* particle,
     LOG(error) << "!!! Backward Propagation Failed to Intersect Target Plane !!!";
     return kFALSE;
 }
-/*
-Bool_t R3BTPropagator::PropagateToPlaneBackward(R3BTrackingParticle* particle,
-                                                const TVector3& v1,
-                                                const TVector3& v2,
-                                                const TVector3& v3,
-                                                TMatrixD& P_cov)
-{
-    TVector3 norm = ((v2 - v1).Cross(v3 - v1)).Unit(); // this is -norm for backward tracking
-    // Check if particle is already on plane
-    if (TMath::Abs((particle->GetPosition() - v1).Dot(norm)) < 1e-6)
-    {
-        return kTRUE;
-    }
-    TVector3 pos_start = particle->GetPosition();
-    TVector3 intersect;
-    Bool_t crossed;
-    Double_t step = 0.;
-    Bool_t result;
-    TVector3 pos_end;
-    Double_t total_ds=0.;
-    TMatrixD F_linear(5, 5);
-			
-    crossed = LineIntersectPlane(particle->GetPosition(), particle->GetMomentum(), fPlane2[0], -fNorm2, intersect);
-    if (crossed)
-    {
-        LOG(debug2) << "Starting at the end of the setup...";
-        if ((v1 - particle->GetPosition()).Mag() > (fPlane2[0] - particle->GetPosition()).Mag())
-        {
-			LOG(debug2) << "Propagating to exit of magnetic field.";
-			fVis = kFALSE;
-			if (fVis)
-			{
-				TLine* l1 = new TLine(-particle->GetX(), particle->GetZ(), -intersect.X(), intersect.Z());
-				l1->Draw();
-			}
-			step = (intersect - particle->GetPosition()).Mag();
-			particle->SetPosition(intersect);
-			particle->AddStep(step);
-			
-			pos_end = particle->GetPosition();
-			total_ds = (pos_end - pos_start).Mag();
-			F_linear.UnitMatrix();
-			F_linear(0, 2) = -total_ds; // x = x + ux * ds
-			F_linear(1, 3) = -total_ds; // y = y + uy * ds
-			// P = F_linear * P * F_linear^T
-			P_cov = F_linear * P_cov * TMatrixD(TMatrixD::kTransposed, F_linear);
-				
-			LOG(debug2) << intersect.X() << " " << intersect.Y() << " " << intersect.Z();
-        }
-        LOG(debug2) << "Propagating from exit back to fi3x detector";
-		crossed = LineIntersectPlane(particle->GetPosition(), particle->GetMomentum(), v1, norm, intersect);
-		// fVis = kFALSE;
-		if (fVis)
-		{
-			TLine* l1 = new TLine(-particle->GetX(), particle->GetZ(), -intersect.X(), intersect.Z());
-			l1->Draw();
-		}
-		
-		pos_start = particle->GetPosition();
-		step = (intersect - particle->GetPosition()).Mag();
-		particle->SetPosition(intersect);
-		particle->AddStep(step);
-			
-		pos_end = particle->GetPosition();
-		total_ds = (pos_end - pos_start).Mag();
-		F_linear.UnitMatrix();
-		F_linear(0, 2) = -total_ds; // x = x + ux * ds
-		F_linear(1, 3) = -total_ds; // y = y + uy * ds
-		// P = F_linear * P * F_linear^T
-		P_cov = F_linear * P_cov * TMatrixD(TMatrixD::kTransposed, F_linear);
-		
-		return kTRUE;       
-    }
-	crossed = LineIntersectPlane(particle->GetPosition(), particle->GetMomentum(), fPlane1[0], -fNorm1, intersect);   
-	if (crossed)
-    {
-        LOG(debug2) << "Propagating inside of field using RK4...";
-        TVector3 tpos;
-        if ((v1 - particle->GetPosition()).Mag() < (fPlane1[0] - particle->GetPosition()).Mag())
-        {
-            LOG(debug2) << "Propagating to end-plane using RK4 and stop.";
-            tpos = particle->GetPosition();
-            result = PropagateToPlaneRKBackward(particle, v1, v3, v2, P_cov);
-            fVis = kFALSE;
-            if (fVis)
-            {
-                TLine* l1 = new TLine(-tpos.X(), tpos.Z(), -particle->GetX(), particle->GetZ());
-                l1->Draw();
-            }
-            LOG(debug2) << particle->GetX() << ", " << particle->GetY() << ", " << particle->GetZ();
 
-            return result;
-        }
-        LOG(debug2) << "Propagating to entrance of magnetic field.";
-        tpos = particle->GetPosition();
-        result = PropagateToPlaneRKBackward(particle, fPlane1[0], fPlane1[2], fPlane1[1], P_cov);
-        fVis = kFALSE;
-        if (fVis)
-        {
-            TLine* l1 = new TLine(-tpos.X(), tpos.Z(), -particle->GetX(), particle->GetZ());
-            l1->Draw();
-        }
-        LOG(debug2) << particle->GetX() << ", " << particle->GetY() << ", " << particle->GetZ();
-        
-        if (!result)
-        {
-            return result;
-        }
-    }
-    crossed = LineIntersectPlane(particle->GetPosition(), particle->GetMomentum(), v1, norm, intersect);
-   
-    if (crossed)
-    {
-        LOG(debug2) << "Propagating to end plane. Finish.";
-        fVis = kFALSE;
-        if (fVis)
-        {
-            TLine* l1 = new TLine(-particle->GetX(), particle->GetZ(), -intersect.X(), intersect.Z());
-            l1->Draw();
-        }
-                
-        pos_start = particle->GetPosition(); // Capture start
-		step = (intersect - particle->GetPosition()).Mag();
-		particle->SetPosition(intersect);
-		particle->AddStep(step);
-	   
-		pos_end = particle->GetPosition();
-		total_ds = (pos_end - pos_start).Mag();
-		F_linear.UnitMatrix();
-		F_linear(0, 2) = -total_ds;
-		F_linear(1, 3) = -total_ds;
-		P_cov = F_linear * P_cov * TMatrixD(TMatrixD::kTransposed, F_linear);
-       
-        return kTRUE;
-    }
-
-    // LOG(error) << "!!! Failed !!!";
-    return kFALSE;
-}
-*/
-Bool_t R3BTPropagator::PropagateToPlaneRKBackward(R3BTrackingParticle* particle,
+Bool_t R3BTPropagator::PropagateToPlaneRKKF5Part(R3BTrackingParticle* particle,
                                                   const TVector3& v1,
                                                   const TVector3& v2,
                                                   const TVector3& v3,
@@ -1155,19 +994,18 @@ Bool_t R3BTPropagator::PropagateToPlaneRKBackward(R3BTrackingParticle* particle,
     particle->GetPosition(vecRKIn);
     particle->GetCosines(&vecRKIn[3]);
     Double_t current_q = abs(particle->GetCharge());
+    Double_t z_dir_sign = (particle->GetCharge() >= 0.0) ? 1.0 : -1.0;
     
-    // --- OPTIMIZATION 1: Pre-calculate plane constants ONCE outside the loop ---
-    const TVector3 norm = ((v2 - v1).Cross(v3 - v1)).Unit(); 
-    const TVector3 neg_norm = -norm;
+    const TVector3 norm0 = ((v2 - v1).Cross(v3 - v1)).Unit() ;
+    TVector3 norm = norm0;
+    if(z_dir_sign < 0.) norm = -norm0;
     
-    // Cache Field Map pointer ONCE
     auto* fieldMap = (R3BGladFieldMap*)FairRunAna::Instance()->GetField();
-
-    // --- OPTIMIZATION 2: Pre-allocate matrices & vectors outside the loop ---
+    
     TMatrixD F_micro(5, 5);
-    TMatrixD F_temp(5, 5); // Scratch pad for accumulator multiplication
+    TMatrixD F_temp(5, 5); 
 
-    crossed = LineIntersectPlane(particle->GetPosition(), particle->GetMomentum(), v1, neg_norm, intersect);
+    crossed = LineIntersectPlane(particle->GetPosition(), particle->GetMomentum(), v1, norm, intersect);
     dist = (particle->GetPosition() - intersect);
     diff = dist.Mag();
 
@@ -1185,10 +1023,17 @@ Bool_t R3BTPropagator::PropagateToPlaneRKBackward(R3BTrackingParticle* particle,
 
         TVector3 pos_before = particle->GetPosition();
         TVector3 mom_before = particle->GetMomentum();
+       // Extract local reference state BEFORE step
+        TVector3 local_pos_ref_in = TransformGlobalToLocalPlane(pos_before, v1, v2, v3);
+        TVector3 local_mom_ref_in = TransformGlobalToLocalPlane(mom_before, v1, v2, v3);
+
+        Double_t tx_ref_in = local_mom_ref_in.X() / local_mom_ref_in.Z();
+        Double_t ty_ref_in = local_mom_ref_in.Y() / local_mom_ref_in.Z();
+        Double_t qOverP_ref_in = current_q / local_mom_ref_in.Mag();
 
         if (step > diff) step = diff;
 
-        // 1. Reference Track Propagation (Central Track)
+        // Reference Track Propagation (Central Track)
         length = fFairProp->OneStepRungeKutta(particle->GetCharge(), step, vecRKIn, vecOut);
 
         lengthsum += length;
@@ -1198,43 +1043,30 @@ Bool_t R3BTPropagator::PropagateToPlaneRKBackward(R3BTrackingParticle* particle,
             vecRKIn[ii] = vecOut[ii];
         }
 
-        // --- OPTIMIZATION 3: Cached field query ---
-     
         particle->SetPosition(vecOut);
         particle->SetCosines(&vecOut[3]);
         particle->AddStep(length);
 
         TVector3 pos_after = particle->GetPosition();
         TVector3 mom_after = particle->GetMomentum();
-
-        // Extract local reference state BEFORE step
-        TVector3 local_pos_ref_in = TransformGlobalToLocalPlane(pos_before, v1, v2, v3);
-        TVector3 local_mom_ref_in = TransformGlobalToLocalPlane(mom_before, v1, v2, v3);
-
-        Double_t inv_pz_in = 1.0 / local_mom_ref_in.Z();
-        Double_t tx_ref_in = local_mom_ref_in.X() * inv_pz_in;
-        Double_t ty_ref_in = local_mom_ref_in.Y() * inv_pz_in;
-        Double_t qOverP_ref_in = current_q / local_mom_ref_in.Mag();
-
         // Extract local reference state AFTER step
         TVector3 local_pos_ref_out = TransformGlobalToLocalPlane(pos_after, v1, v2, v3);
         TVector3 local_mom_ref_out = TransformGlobalToLocalPlane(mom_after, v1, v2, v3);
 
-        Double_t inv_pz_out = 1.0 / local_mom_ref_out.Z();
-        Double_t tx_ref_out = local_mom_ref_out.X() * inv_pz_out;
-        Double_t ty_ref_out = local_mom_ref_out.Y() * inv_pz_out;
+        Double_t tx_ref_out = local_mom_ref_out.X() / local_mom_ref_out.Z();
+        Double_t ty_ref_out = local_mom_ref_out.Y() / local_mom_ref_out.Z();
         Double_t qOverP_ref_out = current_q / local_mom_ref_out.Mag();
 
         Double_t state_ref_out[5] = { local_pos_ref_out.X(), local_pos_ref_out.Y(), tx_ref_out, ty_ref_out, qOverP_ref_out };
 
         // Step perturbations
         Double_t delta_p[5];
-        delta_p[0] = 0.005;  // 100 um in x
-        delta_p[1] = 0.005;  // 100 um in y
-        delta_p[2] = 0.0002; // 0.5 mrad in tx
-        delta_p[3] = 0.0002; // 0.5 mrad in ty
-        Double_t frac_scale = (current_q > 3.0) ? 0.001 : 0.0001; 
-        delta_p[4] = (frac_scale / current_q) * TMath::Abs(qOverP_ref_in);
+        delta_p[0] = 0.005;  // 50 um in x
+        delta_p[1] = 0.005;  // 50 um in y
+        delta_p[2] = 0.0002; // 0.2 mrad in tx
+        delta_p[3] = 0.0002; // 0.2 mrad in ty
+        Double_t frac_scale = (current_q > 3.0) ? 0.0005 : 0.0005; 
+        delta_p[4] = frac_scale * current_q / TMath::Abs(qOverP_ref_in);
 
         for (Int_t j = 0; j < 5; j++) {
             if (TMath::Abs(delta_p[j]) < 1.0e-7) delta_p[j] = 1.0e-5;
@@ -1243,9 +1075,7 @@ Bool_t R3BTPropagator::PropagateToPlaneRKBackward(R3BTrackingParticle* particle,
         // Reset matrix without re-allocating
         F_micro.Zero();
 
-        Double_t z_dir_sign = (local_mom_ref_in.Z() >= 0.0) ? 1.0 : -1.0;
-
-        // 2. Loop over 5 shadow tracks
+        // Loop over 5 shadow tracks
         for (Int_t j = 0; j < 5; j++) {
             Double_t x_pert  = local_pos_ref_in.X() + (j == 0 ? delta_p[0] : 0.0);
             Double_t y_pert  = local_pos_ref_in.Y() + (j == 1 ? delta_p[1] : 0.0);
@@ -1255,8 +1085,8 @@ Bool_t R3BTPropagator::PropagateToPlaneRKBackward(R3BTrackingParticle* particle,
 
             TVector3 local_pos_pert(x_pert, y_pert, local_pos_ref_in.Z());
             TVector3 global_pos_pert = TransformLocalToGlobalPlane(local_pos_pert, v1, v2, v3);
-
-            TVector3 local_dir_pert(tx_pert * z_dir_sign, ty_pert * z_dir_sign, z_dir_sign);
+            Double_t z_dir_sign_local = (local_mom_ref_in.Z() >= 0.0) ? 1.0 : -1.0;
+            TVector3 local_dir_pert(tx_pert * z_dir_sign_local, ty_pert * z_dir_sign_local, z_dir_sign_local);
             TVector3 global_dir_pert = TransformLocalToGlobalPlane(local_dir_pert, v1, v2, v3).Unit();
 
             Double_t p_mag_pert = current_q / qp_pert;
@@ -1278,26 +1108,33 @@ Bool_t R3BTPropagator::PropagateToPlaneRKBackward(R3BTrackingParticle* particle,
             TVector3 global_dir_shadow_out(vecShadowOut[3], vecShadowOut[4], vecShadowOut[5]);
             TVector3 local_dir_shadow_out = TransformGlobalToLocalPlane(global_dir_shadow_out, v1, v2, v3);
 
-            Double_t inv_pz_shadow = 1.0 / local_dir_shadow_out.Z();
-            Double_t tx_shadow_out = local_dir_shadow_out.X() * inv_pz_shadow;
-            Double_t ty_shadow_out = local_dir_shadow_out.Y() * inv_pz_shadow;
+            Double_t tx_shadow_out = local_dir_shadow_out.X() / local_dir_shadow_out.Z();
+            Double_t ty_shadow_out = local_dir_shadow_out.Y() / local_dir_shadow_out.Z();
             Double_t qp_shadow_out = current_q / vecShadowOut[6];
 
             Double_t state_shadow_out[5] = { local_pos_shadow_out.X(), local_pos_shadow_out.Y(), tx_shadow_out, ty_shadow_out, qp_shadow_out };
 
-            Double_t inv_delta = 1.0 / delta_p[j];
             for (Int_t i = 0; i < 5; i++) {
-                F_micro(i, j) = (state_shadow_out[i] - state_ref_out[i]) * inv_delta;
+                F_micro(i, j) = (state_shadow_out[i] - state_ref_out[i]) / delta_p[j];
             }
         }
 
-        // --- OPTIMIZATION 4: Only compute determinant if writeout/debug active ---
         if (writeout) {
             Double_t det = F_micro.Determinant();
             if (TMath::Abs(det - 1.0) > 0.5) {
-                cout << "WARNING PropagateToPlaneRKBackward: Unstable F_micro! Det = " << det << endl;
+                cout << "WARNING PropagateToPlaneRKKF5Part: Unstable F_micro! Det = " << det << endl;
             }
         }
+        if(writeout)
+        {
+			for(int i=0;i<5;i++)
+			{
+				for(int j=0;j<5;j++)
+				{
+					cout<<lengthsum<<", "<<i<<", "<<j<<", "<<F_micro(i,j)<<endl;
+				}
+			}
+		}
         
         // Accumulate matrix (in-place optimized multiplication)
         F_temp.Mult(F_micro, F_accumulator);
@@ -1305,7 +1142,7 @@ Bool_t R3BTPropagator::PropagateToPlaneRKBackward(R3BTrackingParticle* particle,
 
         nStep += 1;
         
-        crossed = LineIntersectPlane(particle->GetPosition(), particle->GetMomentum(), v1, neg_norm, intersect);
+        crossed = LineIntersectPlane(particle->GetPosition(), particle->GetMomentum(), v1, norm, intersect);
         dist = (particle->GetPosition() - intersect);
         distance = dist.Mag();
         res = distance;
@@ -1338,25 +1175,6 @@ Bool_t R3BTPropagator::PropagateToPlaneRKBackward(R3BTrackingParticle* particle,
             
             if (step > max_step) step = max_step;
             if (step < min_step) step = min_step;
-
-		
-          /* 
-            step = 20. / TMath::Abs(field); 
-            
-            if (step > TMath::Abs(distance))
-            {
-                step = TMath::Abs(distance) / 2.;
-            }
-            if (step > 50.) // 20
-            {
-                step = 50.; // 20
-            }
-           
-            if (TMath::Abs(distance) < 0.25) // 0.1
-            {
-                step = TMath::Abs(distance); // 0.1
-            }
-            */
             
         }
 
@@ -1367,20 +1185,17 @@ Bool_t R3BTPropagator::PropagateToPlaneRKBackward(R3BTrackingParticle* particle,
 
     return kTRUE;
 }
-// ******************************************************************************** //
-Bool_t R3BTPropagator::PropagateToPlaneRKForward(R3BTrackingParticle* particle,
-                                                 const TVector3& v1,
-                                                 const TVector3& v2,
-                                                 const TVector3& v3,
-                                                 TMatrixD& F_accumulator)
+
+Bool_t R3BTPropagator::PropagateToPlaneRKKFAnalytical(R3BTrackingParticle* particle,
+                                                     const TVector3& v1,
+                                                     const TVector3& v2,
+                                                     const TVector3& v3,
+                                                     TMatrixD& F_accumulator)
 {
     Int_t nStep = 0;
 
     Double_t vecRKIn[7];
     Double_t vecOut[7];
-    Double_t vecRKShadowIn[7];
-    Double_t vecRKShadowCurrentIn[7];
-    Double_t vecShadowOut[7];
 
     TVector3 dist;
     Double_t diff;
@@ -1389,26 +1204,31 @@ Bool_t R3BTPropagator::PropagateToPlaneRKForward(R3BTrackingParticle* particle,
     Bool_t writeout = false;
     Double_t distance;
 
+    // Unit conversion: q * (v x B) * ds in GeV/c when p in GeV/c, B in kGauss, ds in cm
+    // For field map in kGauss (as is GladFieldMap)
+    constexpr Double_t kAlphaB = 0.000299792458;
+
     F_accumulator.UnitMatrix();
-    
+
     particle->GetPosition(vecRKIn);
     particle->GetCosines(&vecRKIn[3]);
 
-    // --- OPTIMIZATION 1: Pre-calculate plane constants & cache Field Map pointer ONCE ---
-    const TVector3 norm = ((v2 - v1).Cross(v3 - v1)).Unit();
+    const Double_t q_prop = particle->GetCharge();
+    const Double_t current_q = TMath::Abs(q_prop);
+    const Double_t z_dir_sign = (q_prop >= 0.0) ? 1.0 : -1.0;
+
+    // Local orthonormal plane basis (consistent with TransformGlobalToLocalPlane / TransformLocalToGlobalPlane)
+    const TVector3 localX = (v2 - v3).Unit();
+    const TVector3 localZ = ((v2 - v1).Cross(v3 - v1)).Unit();
+    const TVector3 localY = localZ.Cross(localX);
+
+    TVector3 norm = localZ;
+    if (z_dir_sign < 0.0) norm = -localZ;
+
     auto* fieldMap = (R3BGladFieldMap*)FairRunAna::Instance()->GetField();
 
-    // --- OPTIMIZATION 2: Pre-allocate matrices outside the loop ---
     TMatrixD F_micro(5, 5);
-    TMatrixD F_temp(5, 5); // Scratchpad for zero-allocation matrix multiplication
-
-    if (writeout) {
-        cout << "Will start with RK forward with particle: " << endl;
-        cout << "Particle position: " << particle->GetPosition().X() << " " << particle->GetPosition().Y() << " " << particle->GetPosition().Z() << endl;
-        cout << "Particle momentum: " << particle->GetMomentum().X() << " " << particle->GetMomentum().Y() << " " << particle->GetMomentum().Z() << endl;
-        cout << "Particle charge: " << particle->GetCharge() << endl;  
-        cout << "norm vector: " << norm.X() << " " << norm.Y() << " " << norm.Z() << endl;
-    }
+    TMatrixD F_temp(5, 5);
 
     crossed = LineIntersectPlane(particle->GetPosition(), particle->GetMomentum(), v1, norm, intersect);
     dist = (particle->GetPosition() - intersect);
@@ -1418,20 +1238,35 @@ Bool_t R3BTPropagator::PropagateToPlaneRKForward(R3BTrackingParticle* particle,
     Double_t length = 0.;
     Double_t res = 10000.;
     Double_t res_old = 10000.;
-    
+    Double_t stepsum = 0., lengthsum = 0.;
+
     while (kTRUE)
-    {    
-        for (Int_t ii = 0; ii < 7; ii++) {
-            vecRKShadowIn[ii] = vecRKIn[ii];
-        }
+    {
+        const TVector3 pos_before = particle->GetPosition();
+        const TVector3 mom_before = particle->GetMomentum();
+
+        // Local state BEFORE step: (x, y, tx, ty, q/p)
+        const TVector3 local_mom_ref_in = TransformGlobalToLocalPlane(mom_before, v1, v2, v3);
+        const Double_t pz_in = local_mom_ref_in.Z();
+        if (TMath::Abs(pz_in) < 1.0e-12) return kFALSE;
+
+        const Double_t tx_in = local_mom_ref_in.X() / pz_in;
+        const Double_t ty_in = local_mom_ref_in.Y() / pz_in;
+        const Double_t p_in = local_mom_ref_in.Mag();
+        const Double_t qp_in = (p_in > 1.0e-12) ? (current_q / p_in) : 0.0;
+
+        const Double_t s_z = (pz_in >= 0.0) ? 1.0 : -1.0;
+        const Double_t g2 = tx_in * tx_in + ty_in * ty_in + 1.0;
+        const Double_t g = TMath::Sqrt(g2);
+        const Double_t g3 = g2 * g;
 
         if (step > diff) step = diff;
 
-        TVector3 pos_before = particle->GetPosition();
-        TVector3 mom_before = particle->GetMomentum();
-        
-        // Reference Track Step
-        length = fFairProp->OneStepRungeKutta(particle->GetCharge(), step, vecRKIn, vecOut);
+        // 1. Reference Track Propagation (Central Track)
+        length = fFairProp->OneStepRungeKutta(q_prop, step, vecRKIn, vecOut);
+
+        lengthsum += length;
+        stepsum += step;
 
         for (Int_t ii = 0; ii < 7; ii++) {
             vecRKIn[ii] = vecOut[ii];
@@ -1441,106 +1276,165 @@ Bool_t R3BTPropagator::PropagateToPlaneRKForward(R3BTrackingParticle* particle,
         particle->SetCosines(&vecOut[3]);
         particle->AddStep(length);
 
-        // Extract reference local state BEFORE step
-        TVector3 local_pos_ref_in = TransformGlobalToLocalPlane(pos_before, v1, v2, v3);
-        TVector3 local_mom_ref_in = TransformGlobalToLocalPlane(mom_before, v1, v2, v3);
+        const TVector3 pos_after = particle->GetPosition();
+        const TVector3 mom_after = particle->GetMomentum();
+        const TVector3 local_mom_ref_out = TransformGlobalToLocalPlane(mom_after, v1, v2, v3);
+        const Double_t pz_out = local_mom_ref_out.Z();
+        const Double_t p_out = local_mom_ref_out.Mag();
 
-        Double_t inv_pz_in = 1.0 / local_mom_ref_in.Z();
-        Double_t tx_ref_in = local_mom_ref_in.X() * inv_pz_in;
-        Double_t ty_ref_in = local_mom_ref_in.Y() * inv_pz_in;
-        Double_t current_q = particle->GetCharge();
-        Double_t current_p = mom_before.Mag();
-        Double_t qOverP_ref_in = current_q / current_p;
-
-        // Extract reference local state AFTER step
-        TVector3 pos_after = particle->GetPosition();
-        TVector3 mom_after = particle->GetMomentum();
-        TVector3 local_pos_ref_out = TransformGlobalToLocalPlane(pos_after, v1, v2, v3);
-        TVector3 local_mom_ref_out = TransformGlobalToLocalPlane(mom_after, v1, v2, v3);
-
-        Double_t inv_pz_out = 1.0 / local_mom_ref_out.Z();
-        Double_t tx_ref_out = local_mom_ref_out.X() * inv_pz_out;
-        Double_t ty_ref_out = local_mom_ref_out.Y() * inv_pz_out;
-        Double_t qOverP_ref_out = current_q / local_mom_ref_out.Mag();
-
-        Double_t state_ref_out[5] = { local_pos_ref_out.X(), local_pos_ref_out.Y(), tx_ref_out, ty_ref_out, qOverP_ref_out };
-
-        // Finite difference perturbation steps
-        Double_t delta_p[5];
-        delta_p[0] = 0.05;   // 100 um in x
-        delta_p[1] = 0.05;   // 100 um in y
-        delta_p[2] = 0.0002; // 0.5 mrad in tx
-        delta_p[3] = 0.0002; // 0.5 mrad in ty
-        Double_t frac_scale = (current_q > 3.0) ? 0.001 : 0.0001; 
-        delta_p[4] = (frac_scale / current_q) * TMath::Abs(qOverP_ref_in);
-
-        for (Int_t j = 0; j < 5; j++) {
-            if (TMath::Abs(delta_p[j]) < 1.0e-7) delta_p[j] = 1.0e-5;
-        }
-
-        // Reset matrix without releasing dynamic memory
+        // 2. Analytical Micro-Step Jacobian F_micro (5x5)
         F_micro.Zero();
+
+        // Position rows (0: x_loc, 1: y_loc)
+        F_micro(0, 0) = 1.0;
+        F_micro(1, 1) = 1.0;
+
+        // Local direction cosines: u_loc = s_z / g * (tx, ty, 1)
+        const Double_t du_x_dtx = s_z * (ty_in * ty_in + 1.0) / g3;
+        const Double_t du_x_dty = -s_z * tx_in * ty_in / g3;
+        const Double_t du_y_dtx = du_x_dty;
+        const Double_t du_y_dty = s_z * (tx_in * tx_in + 1.0) / g3;
+
+        F_micro(0, 2) = length * du_x_dtx;
+        F_micro(0, 3) = length * du_x_dty;
+        F_micro(1, 2) = length * du_y_dtx;
+        F_micro(1, 3) = length * du_y_dty;
+
+        // Magnetic field at midpoint
+        const TVector3 pos_mid = 0.5 * (pos_before + pos_after);
+        const TVector3 b_field(
+            fieldMap->GetBx(pos_mid.X(), pos_mid.Y(), pos_mid.Z()),
+            fieldMap->GetBy(pos_mid.X(), pos_mid.Y(), pos_mid.Z()),
+            fieldMap->GetBz(pos_mid.X(), pos_mid.Y(), pos_mid.Z())
+        );
+
+        // Unit direction vector in global frame
+        const Double_t ux_loc = s_z * tx_in / g;
+        const Double_t uy_loc = s_z * ty_in / g;
+        const Double_t uz_loc = s_z / g;
+        const TVector3 u_glob = ux_loc * localX + uy_loc * localY + uz_loc * localZ;
+
+        // Lorentz impulse over step: dp_glob = kAlphaB * q_prop * length * (u_glob x b_field)
+        const TVector3 dp_glob = (kAlphaB * q_prop * length) * (u_glob.Cross(b_field));
+        const Double_t dpx = dp_glob.Dot(localX);
+        const Double_t dpy = dp_glob.Dot(localY);
+        const Double_t dpz = dp_glob.Dot(localZ);
+
+        const Double_t px_in = local_mom_ref_in.X();
+        const Double_t py_in = local_mom_ref_in.Y();
+
+        const Double_t px_est = px_in + dpx;
+        const Double_t py_est = py_in + dpy;
+        const Double_t pz_est = (TMath::Abs(pz_in + dpz) > 1.0e-12) ? (pz_in + dpz) : pz_in;
+        const Double_t inv_pz_est = 1.0 / pz_est;
+        const Double_t inv_pz_est2 = inv_pz_est * inv_pz_est;
         
-        Double_t local_z_sign = (local_mom_ref_in.Z() >= 0.0) ? 1.0 : -1.0;
+        // Spatial field gradients at midpoint along localX and localY (central difference)
+        const Double_t delta_b = 0.1; // cm
+        const Double_t inv_2delta_b = 1.0 / (2.0 * delta_b);
 
-        // Launch 5 shadow test tracks
-        for (Int_t j = 0; j < 5; j++) {
-            Double_t x_pert  = local_pos_ref_in.X() + (j == 0 ? delta_p[0] : 0.0);
-            Double_t y_pert  = local_pos_ref_in.Y() + (j == 1 ? delta_p[1] : 0.0);
-            Double_t tx_pert = tx_ref_in           + (j == 2 ? delta_p[2] : 0.0);
-            Double_t ty_pert = ty_ref_in           + (j == 3 ? delta_p[3] : 0.0);
-            Double_t qp_pert = qOverP_ref_in       + (j == 4 ? delta_p[4] : 0.0);
+        const TVector3 pos_xp = pos_mid + delta_b * localX;
+        const TVector3 pos_xm = pos_mid - delta_b * localX;
+        const TVector3 pos_yp = pos_mid + delta_b * localY;
+        const TVector3 pos_ym = pos_mid - delta_b * localY;
 
-            TVector3 local_pos_pert(x_pert, y_pert, local_pos_ref_in.Z());
-            TVector3 global_pos_pert = TransformLocalToGlobalPlane(local_pos_pert, v1, v2, v3);
+        const TVector3 dB_dxloc = inv_2delta_b * TVector3(
+            fieldMap->GetBx(pos_xp.X(), pos_xp.Y(), pos_xp.Z()) - fieldMap->GetBx(pos_xm.X(), pos_xm.Y(), pos_xm.Z()),
+            fieldMap->GetBy(pos_xp.X(), pos_xp.Y(), pos_xp.Z()) - fieldMap->GetBy(pos_xm.X(), pos_xm.Y(), pos_xm.Z()),
+            fieldMap->GetBz(pos_xp.X(), pos_xp.Y(), pos_xp.Z()) - fieldMap->GetBz(pos_xm.X(), pos_xm.Y(), pos_xm.Z())
+        );
 
-            TVector3 local_dir_pert(
-                tx_pert * local_z_sign, 
-                ty_pert * local_z_sign, 
-                local_z_sign
-            );
-            TVector3 global_dir_pert = TransformLocalToGlobalPlane(local_dir_pert, v1, v2, v3).Unit();
+        const TVector3 dB_dyloc = inv_2delta_b * TVector3(
+            fieldMap->GetBx(pos_yp.X(), pos_yp.Y(), pos_yp.Z()) - fieldMap->GetBx(pos_ym.X(), pos_ym.Y(), pos_ym.Z()),
+            fieldMap->GetBy(pos_yp.X(), pos_yp.Y(), pos_yp.Z()) - fieldMap->GetBy(pos_ym.X(), pos_ym.Y(), pos_ym.Z()),
+            fieldMap->GetBz(pos_yp.X(), pos_yp.Y(), pos_yp.Z()) - fieldMap->GetBz(pos_ym.X(), pos_ym.Y(), pos_ym.Z())
+        );
 
-            Double_t p_mag_pert = TMath::Abs(current_q / qp_pert);
+        // Derivatives of Lorentz impulse dp_glob with respect to x_loc and y_loc
+        const Double_t lor_factor = kAlphaB * q_prop * length;
+        const TVector3 ddp_dxloc = lor_factor * (u_glob.Cross(dB_dxloc));
+        const TVector3 ddp_dyloc = lor_factor * (u_glob.Cross(dB_dyloc));
 
-            vecRKShadowCurrentIn[0] = global_pos_pert.X();
-            vecRKShadowCurrentIn[1] = global_pos_pert.Y();
-            vecRKShadowCurrentIn[2] = global_pos_pert.Z();
-            vecRKShadowCurrentIn[3] = global_dir_pert.X();
-            vecRKShadowCurrentIn[4] = global_dir_pert.Y();
-            vecRKShadowCurrentIn[5] = global_dir_pert.Z();
-            vecRKShadowCurrentIn[6] = p_mag_pert;
+        const Double_t ddpx_dx = ddp_dxloc.Dot(localX);
+        const Double_t ddpy_dx = ddp_dxloc.Dot(localY);
+        const Double_t ddpz_dx = ddp_dxloc.Dot(localZ);
 
-            // Numerical integration for shadow track
-            fFairProp->OneStepRungeKutta(particle->GetCharge(), step, vecRKShadowCurrentIn, vecShadowOut);
-            
-            TVector3 global_pos_shadow_out(vecShadowOut[0], vecShadowOut[1], vecShadowOut[2]);
-            TVector3 local_pos_shadow_out = TransformGlobalToLocalPlane(global_pos_shadow_out, v1, v2, v3);
+        const Double_t ddpx_dy = ddp_dyloc.Dot(localX);
+        const Double_t ddpy_dy = ddp_dyloc.Dot(localY);
+        const Double_t ddpz_dy = ddp_dyloc.Dot(localZ);
 
-            TVector3 global_dir_shadow_out(vecShadowOut[3], vecShadowOut[4], vecShadowOut[5]);
-            TVector3 local_dir_shadow_out = TransformGlobalToLocalPlane(global_dir_shadow_out, v1, v2, v3);
+        // Column 0: derivatives with respect to x_loc
+        F_micro(2, 0) = (ddpx_dx * pz_est - px_est * ddpz_dx) * inv_pz_est2;
+        F_micro(3, 0) = (ddpy_dx * pz_est - py_est * ddpz_dx) * inv_pz_est2;
+        F_micro(0, 0) = 1.0 + 0.5 * length * (du_x_dtx * F_micro(2, 0) + du_x_dty * F_micro(3, 0));
+        F_micro(1, 0) =       0.5 * length * (du_y_dtx * F_micro(2, 0) + du_y_dty * F_micro(3, 0));
 
-            Double_t inv_pz_shadow = 1.0 / local_dir_shadow_out.Z();
-            Double_t tx_shadow_out = local_dir_shadow_out.X() * inv_pz_shadow;
-            Double_t ty_shadow_out = local_dir_shadow_out.Y() * inv_pz_shadow;
-            Double_t qp_shadow_out = particle->GetCharge() / vecShadowOut[6];
+        // Column 1: derivatives with respect to y_loc
+        F_micro(2, 1) = (ddpx_dy * pz_est - px_est * ddpz_dy) * inv_pz_est2;
+        F_micro(3, 1) = (ddpy_dy * pz_est - py_est * ddpz_dy) * inv_pz_est2;
+        F_micro(0, 1) =       0.5 * length * (du_x_dtx * F_micro(2, 1) + du_x_dty * F_micro(3, 1));
+        F_micro(1, 1) = 1.0 + 0.5 * length * (du_y_dtx * F_micro(2, 1) + du_y_dty * F_micro(3, 1));
 
-            Double_t state_shadow_out[5] = { local_pos_shadow_out.X(), local_pos_shadow_out.Y(), tx_shadow_out, ty_shadow_out, qp_shadow_out };
-            
-            Double_t inv_delta = 1.0 / delta_p[j];
-            for (Int_t i = 0; i < 5; i++) {
-                F_micro(i, j) = (state_shadow_out[i] - state_ref_out[i]) * inv_delta;
-            }           
+        // Partial derivatives of u_glob with respect to tx_in and ty_in
+        // Note: p_in is held constant when perturbing tx_in or ty_in!
+        const TVector3 du_glob_dtx = du_x_dtx * localX + du_y_dtx * localY + (-s_z * tx_in / g3) * localZ;
+        const TVector3 du_glob_dty = du_x_dty * localX + du_y_dty * localY + (-s_z * ty_in / g3) * localZ;
+
+        // Both p_in * u_glob AND dp_glob depend on u_glob:
+        const TVector3 dp_est_glob_dtx = p_in * du_glob_dtx + (kAlphaB * q_prop * length) * (du_glob_dtx.Cross(b_field));
+        const TVector3 dp_est_glob_dty = p_in * du_glob_dty + (kAlphaB * q_prop * length) * (du_glob_dty.Cross(b_field));
+
+        const Double_t dpx_est_dtx = dp_est_glob_dtx.Dot(localX);
+        const Double_t dpy_est_dtx = dp_est_glob_dtx.Dot(localY);
+        const Double_t dpz_est_dtx = dp_est_glob_dtx.Dot(localZ);
+
+        const Double_t dpx_est_dty = dp_est_glob_dty.Dot(localX);
+        const Double_t dpy_est_dty = dp_est_glob_dty.Dot(localY);
+        const Double_t dpz_est_dty = dp_est_glob_dty.Dot(localZ);
+
+        // Row 2: tx_out derivatives
+        F_micro(2, 2) = (dpx_est_dtx * pz_est - px_est * dpz_est_dtx) * inv_pz_est2;
+        F_micro(2, 3) = (dpx_est_dty * pz_est - px_est * dpz_est_dty) * inv_pz_est2;
+
+        // Row 3: ty_out derivatives
+        F_micro(3, 2) = (dpy_est_dtx * pz_est - py_est * dpz_est_dtx) * inv_pz_est2;
+        F_micro(3, 3) = (dpy_est_dty * pz_est - py_est * dpz_est_dty) * inv_pz_est2;
+
+        // Column 4: derivatives with respect to kappa = q / p
+        // dp_glob does NOT depend on kappa; only p_in = current_q / kappa scales as 1/kappa:
+        if (TMath::Abs(qp_in) > 1.0e-12) {
+            const Double_t inv_qp = 1.0 / qp_in;
+            F_micro(2, 4) = inv_qp * (pz_in * dpx - px_in * dpz) * inv_pz_est2;
+            F_micro(3, 4) = inv_qp * (pz_in * dpy - py_in * dpz) * inv_pz_est2;
+
+            // Midpoint curvature shift in position (x_out, y_out) due to d(tx), d(ty)
+            F_micro(0, 4) = 0.5 * length * (du_x_dtx * F_micro(2, 4) + du_x_dty * F_micro(3, 4));
+            F_micro(1, 4) = 0.5 * length * (du_y_dtx * F_micro(2, 4) + du_y_dty * F_micro(3, 4));
         }
-
-        // --- OPTIMIZATION 3: Determinant check & matrix normalization ---
-        Double_t det = F_micro.Determinant();
-        if (det <= 0.0 || TMath::IsNaN(det) || TMath::Abs(det - 1.0) > 0.2) {
-            if (writeout) cout << "WARNING PropagateToPlaneRKForward: Unstable F_micro! Det = " << det << endl;
-            F_micro *= TMath::Power(TMath::Abs(1.0 / det), 0.2); // 0.2 = 1/5
+        
+        // Row 4: (q/p)_out derivatives
+        const Double_t p_ratio = (p_out > 1.0e-12) ? (p_in / p_out) : 1.0;
+        F_micro(4, 4) = p_ratio;
+		
+        if (writeout) {
+            Double_t det = F_micro.Determinant();
+            if (TMath::Abs(det - 1.0) > 0.5) {
+                cout << "WARNING PropagateToPlaneRKAnalytical: Unstable F_micro! Det = " << det << endl;
+            }
         }
+        
+        if(writeout)
+        {
+			for(int i=0;i<5;i++)
+			{
+				for(int j=0;j<5;j++)
+				{
+					cout<<lengthsum<<", "<<i<<", "<<j<<", "<<F_micro(i,j)<<endl;
+				}
+			}
+		}
 
-        // Accumulate microstep transport matrix with zero heap allocation
+        // Accumulate matrix (in-place optimized multiplication)
         F_temp.Mult(F_micro, F_accumulator);
         F_accumulator = F_temp;
 
@@ -1549,10 +1443,10 @@ Bool_t R3BTPropagator::PropagateToPlaneRKForward(R3BTrackingParticle* particle,
         crossed = LineIntersectPlane(particle->GetPosition(), particle->GetMomentum(), v1, norm, intersect);
         dist = (particle->GetPosition() - intersect);
         distance = dist.Mag();
-        res = distance; 
+        res = distance;
 
         if (res < 0.1 || res > res_old)
-        { 
+        {
             break;
         }
         else
@@ -1563,39 +1457,22 @@ Bool_t R3BTPropagator::PropagateToPlaneRKForward(R3BTrackingParticle* particle,
             TVector3 pos = particle->GetPosition();
             Double_t field = fieldMap->GetBy(pos.X(), pos.Y(), pos.Z());
             Double_t abs_field = TMath::Abs(field);
-      
-             Double_t max_step = 10.0; 
-            Double_t min_step = 0.5;  
+
+            Double_t max_step = 10.0;
+            Double_t min_step = 0.5;
 
             if (abs_field > 0.01) {
-                step = 20.0 / abs_field; 
+                step = 20.0 / abs_field;
             } else {
-                step = max_step; 
+                step = max_step;
             }
-            
+
             if (step > distance) {
-				step = distance/2.; 
+                step = distance / 2.;
             }
-            
+
             if (step > max_step) step = max_step;
             if (step < min_step) step = min_step;
-          /* 
-            step = 20. / TMath::Abs(field); 
-            
-            if (step > TMath::Abs(distance))
-            {
-                step = TMath::Abs(distance) / 2.;
-            }
-            if (step > 50.) // 20
-            {
-                step = 50.; // 20
-            }
-           
-            if (TMath::Abs(distance) < 0.25) // 0.1
-            {
-                step = TMath::Abs(distance); // 0.1
-            }
-            */
         }
 
         if (nStep > 100000) {
@@ -1605,6 +1482,7 @@ Bool_t R3BTPropagator::PropagateToPlaneRKForward(R3BTrackingParticle* particle,
 
     return kTRUE;
 }
+
 Bool_t R3BTPropagator::PropagateToPlaneRK(R3BTrackingParticle* particle,
                                           const TVector3& v1,
                                           const TVector3& v2,
@@ -1779,7 +1657,7 @@ TVector3 R3BTPropagator::TransformGlobalToLocalPlane(const TVector3& globalVecto
 {
     // 1. Define the local axis unit vectors of the target plane based on its 3 geometry points
     // Local X-axis: pointing along the direction from v1 to v2
-    TVector3 localX = (v2 - v1).Unit();
+    TVector3 localX = (v2 - v3).Unit();
     
     // Local Z-axis (Normal vector): perpendicular to the plane surface
     TVector3 localZ = ((v2 - v1).Cross(v3 - v1)).Unit();
@@ -1802,7 +1680,7 @@ TVector3 R3BTPropagator::TransformLocalToGlobalPlane(const TVector3& localVector
 {
     // 1. Define the  local axis unit vectors of the target plane
     // Local X-axis: pointing along the direction from v1 to v2
-    TVector3 localX = (v2 - v1).Unit();
+    TVector3 localX = (v2 - v3).Unit();
     
     // Local Z-axis (Normal vector): perpendicular to the plane surface
     TVector3 localZ = ((v2 - v1).Cross(v3 - v1)).Unit();

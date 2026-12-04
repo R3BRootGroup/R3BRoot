@@ -58,6 +58,7 @@ class R3BFragmentTrackerS494 : public FairTask
     virtual void Finish();
 
     void SetFragmentFitter(R3BFragmentFitterGeneric* fitter) { fFitter = fitter; }
+    void SetKalmanFilter(Bool_t kalmanfilter) {fKalmanFilter = kalmanfilter;}
     void SetEnergyLoss(Bool_t energyLoss) { fEnergyLoss = energyLoss; }
     void SetSimu(Int_t simu) {fSimu = simu;}
     void SetForward(Bool_t forward) {fForward = forward;}
@@ -178,6 +179,7 @@ class R3BFragmentTrackerS494 : public FairTask
     Bool_t fForward;
     Bool_t fOptimizeGeometry;
 	Double_t fxfibcut, fyfibcut;
+	Bool_t fKalmanFilter;
 
     Bool_t fHisto;
     Double_t fAfterGladResolution;

@@ -1497,12 +1497,12 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilterRTS(R3BTrackingPart
 	
     P_cov.Zero();
     TMatrixD R_target(2,2); R_target.Zero();
-	Double_t x_err_targ = 0.5, y_err_targ = 0.25;
+	Double_t x_err_targ = 0.5, y_err_targ = 0.5;
 	Double_t qp_err = (helium ? 0.03 : 0.01) * charge / inputMomentum.Mag();
 	if (!helium) 
 	{
 		x_err_targ = 0.5;
-		y_err_targ = 0.25;
+		y_err_targ = 0.5;
 		P_cov(0,0) = x_err_targ * x_err_targ;
 		P_cov(1,1) = y_err_targ * y_err_targ;
 		P_cov(2,2) = 5.e-2 * 5.e-2;
@@ -2255,7 +2255,7 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 		ang_err_targ_y = 1.e-2; // 10mrad inital uncertainty		    
 	}
 	Double_t x_err_targ = 2.5;
-	Double_t y_err_targ = 0.25;
+	Double_t y_err_targ = 2.5;
 	Double_t qp_err = (helium ? 0.03 : 0.01) * charge / inputMomentum.Mag();
 	
 	if (!helium) 
@@ -2497,6 +2497,7 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 		// Set spatial variances strictly to TOFD measurement resolution
 		P_cov(0,0) = dx_tofd * dx_tofd;  // Var(x) at TOFD
 		P_cov(1,1) = dy_tofd * dy_tofd;  // Var(y) at TOFD
+		P_cov(3,3) = P_cov(3,3) * 2.;
 		
 		// Spatial axes (x and y) are measured independently by the detector, 
 		//    so their cross-covariance should be zeroed out.
@@ -2709,7 +2710,7 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 		P_target_smoothed = P_cov;
 
 		
-		if(!helium) cout<<"AFTER FIRST PASSAGE (x0,y0): "<<pos_smooth.X()<<", "<<pos_smooth.Y()<<endl;
+	//	if(!helium) cout<<"AFTER FIRST PASSAGE (x0,y0): "<<pos_smooth.X()<<", "<<pos_smooth.Y()<<endl;
 		    
     // --- RE-INITIALIZE AT TARGET (CLEAN PASS 3 & 4) ---
     gCandidate->SetStartMomentum(p_smooth);
@@ -2984,6 +2985,7 @@ Int_t R3BFragmentFitterChi2S494::FitTrackMomentumKalmanFilter(R3BTrackingParticl
 // Set spatial variances strictly to TOFD measurement resolution
 	P_cov(0,0) = dx_tofd * dx_tofd;  // Var(x) at TOFD
 	P_cov(1,1) = dy_tofd * dy_tofd;  // Var(y) at TOFD	
+	P_cov(3,3) = P_cov(3,3) *2.;
 	// Spatial axes (x and y) are measured independently by the detector, 
 	//    so their cross-covariance should be zeroed out.
 //	P_cov(0,1) = 0.0;

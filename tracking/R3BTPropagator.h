@@ -37,21 +37,38 @@ class R3BTPropagator : public TObject
 
     inline void SetmTofGeo(R3BTGeoPar* geo) { fmTofGeo = geo; }
 
+// Minuit2 
     Bool_t PropagateToDetector(R3BTrackingParticle* particle, R3BTrackingDetector* detector);
+
+    Bool_t PropagateToPlane(R3BTrackingParticle* particle, const TVector3& v1, const TVector3& v2, const TVector3& v3);
+
+    Bool_t PropagateToPlaneRK(R3BTrackingParticle* particle,
+                              const TVector3& v1,
+                              const TVector3& v2,
+                              const TVector3& v3);
+
+
+
+	
+// Kalman-Filter
 
     Bool_t PropagateToDetectorForward(R3BTrackingParticle* particle, R3BTrackingDetector* detector, TMatrixD& P_c);
 
-    Bool_t PropagateToDetectorForwardRTS(R3BTrackingParticle* particle, R3BTrackingDetector* detector, TMatrixD& P_c, TMatrixD& F_net_out);
-
-	Bool_t PropagateToDetectorBackward(R3BTrackingParticle* particle, R3BTrackingDetector* detector, TMatrixD& P_c);
-
-    Bool_t PropagateToPlane(R3BTrackingParticle* particle, const TVector3& v1, const TVector3& v2, const TVector3& v3);
-	
 	Bool_t PropagateToPlaneForward(R3BTrackingParticle* particle,
                                     const TVector3& v1,
                                     const TVector3& v2,
                                     const TVector3& v3,
                                     TMatrixD& P_c);
+	Bool_t PropagateToDetectorBackward(R3BTrackingParticle* particle, R3BTrackingDetector* detector, TMatrixD& P_c);
+
+    Bool_t PropagateToPlaneBackward(R3BTrackingParticle* particle,
+                                    const TVector3& v1,
+                                    const TVector3& v2,
+                                    const TVector3& v3,
+                                    TMatrixD& P_c);
+
+
+    Bool_t PropagateToDetectorForwardRTS(R3BTrackingParticle* particle, R3BTrackingDetector* detector, TMatrixD& P_c, TMatrixD& F_net_out);
 
     Bool_t PropagateToPlaneForwardRTS(R3BTrackingParticle* particle,
                                     const TVector3& v1,
@@ -60,28 +77,17 @@ class R3BTPropagator : public TObject
                                     TMatrixD& P_c,
                                     TMatrixD& F_net_out);
 
-    Bool_t PropagateToPlaneBackward(R3BTrackingParticle* particle,
-                                    const TVector3& v1,
-                                    const TVector3& v2,
-                                    const TVector3& v3,
-                                    TMatrixD& P_c);
-
-    Bool_t PropagateToPlaneRK(R3BTrackingParticle* particle,
-                              const TVector3& v1,
-                              const TVector3& v2,
-                              const TVector3& v3);
-
-    Bool_t PropagateToPlaneRKBackward(R3BTrackingParticle* particle,
+    Bool_t PropagateToPlaneRKKF5Part(R3BTrackingParticle* particle,
                               const TVector3& v1,
                               const TVector3& v2,
                               const TVector3& v3,
-                                    TMatrixD& P_c);
+                                    TMatrixD& F_acc);
 
-    Bool_t PropagateToPlaneRKForward(R3BTrackingParticle* particle,
+    Bool_t PropagateToPlaneRKKFAnalytical(R3BTrackingParticle* particle,
                               const TVector3& v1,
                               const TVector3& v2,
                               const TVector3& v3,
-                                    TMatrixD& P_c);
+                                    TMatrixD& F_acc);
 
     Bool_t LineIntersectPlane(const TVector3& pos,
                               const TVector3& mom,

@@ -102,6 +102,7 @@ R3BFragmentTrackerS494::R3BFragmentTrackerS494(const char* name, Bool_t vis, Int
     , fHisto(kTRUE)
     , fxfibcut(0.1512)
     , fyfibcut(0.1512)
+    , fKalmanFilter(kTRUE)
     , fTrackItems(new TClonesArray("R3BTrackData"))
     , fCalifaHitItems(new TClonesArray("R3BCalifaClusterData"))
     , fNofTrackItems(0)
@@ -1682,19 +1683,13 @@ void R3BFragmentTrackerS494::Exec(const Option_t*)
 												fDetectors = fDetectorsLeft;
 
 												Int_t status = 10;
-												if (l == 2) // He
+												if(fKalmanFilter) 
 												{
-													//status = fFitter->FitTrackMomentumForward(candidate, fDetectors);
-													status = fFitter->FitTrackMomentumKalmanFilter(candidate, fDetectors);
-													//status = fFitter->FitTrackMomentumKalmanFilterRTS(candidate, fDetectors);
+													//status = fFitter->FitTrackMomentumKalmanFilter(candidate, fDetectors);
+													status = fFitter->FitTrackMomentumKalmanFilterRTS(candidate, fDetectors);
 												}
-												else // C
-												{
-													//status = fFitter->FitTrackMomentumBackward(candidate, fDetectors);
-													//status = fFitter->FitTrackMomentumForward(candidate, fDetectors);
-													status = fFitter->FitTrackMomentumKalmanFilter(candidate, fDetectors);
-													//status = fFitter->FitTrackMomentumKalmanFilterRTS(candidate, fDetectors);
-												}
+												else status = fFitter->FitTrackMomentumForwardMinuit(candidate, fDetectors);
+												
 												if (debug_loopin)
 													cout << " Chi: " << candidate->GetChi2()
 														 << ", pstart.Mag:  " << candidate->GetStartMomentum().Mag()
@@ -1950,19 +1945,12 @@ void R3BFragmentTrackerS494::Exec(const Option_t*)
 												fDetectors = fDetectorsRight;
 
 												Int_t status = 10;
-												if (l == 2) // He
+												if(fKalmanFilter) 
 												{
-													//status = fFitter->FitTrackMomentumForward(candidate, fDetectors);
-													status = fFitter->FitTrackMomentumKalmanFilter(candidate, fDetectors);
-													//status = fFitter->FitTrackMomentumKalmanFilterRTS(candidate, fDetectors);
+													//status = fFitter->FitTrackMomentumKalmanFilter(candidate, fDetectors);
+													status = fFitter->FitTrackMomentumKalmanFilterRTS(candidate, fDetectors);
 												}
-												else // C
-												{
-													// status = fFitter->FitTrackMomentumBackward(candidate, fDetectors);
-													//status = fFitter->FitTrackMomentumForward(candidate, fDetectors);
-													status = fFitter->FitTrackMomentumKalmanFilter(candidate, fDetectors);
-													//status = fFitter->FitTrackMomentumKalmanFilterRTS(candidate, fDetectors);
-												}
+												else status = fFitter->FitTrackMomentumForwardMinuit(candidate, fDetectors);
 												if (debug_loopin)
 													cout << "Chi: " << candidate->GetChi2() << "  pstart.Mag "
 														 << candidate->GetStartMomentum().Mag() << " dp.Mag2 "
@@ -2613,7 +2601,6 @@ void R3BFragmentTrackerS494::Exec(const Option_t*)
                 //  cout<<"***************** FINAL PROPAGATION"<<endl;
                 // Double_t By_sum = 0.;
                 //gSetup->GetArray().size()
-                //TMatrixD P_cov_tmp(5,5); P_cov_tmp.Zero();
                 for (auto const& det : fDetectors->GetArray())
                 {
                     
@@ -2631,7 +2618,7 @@ void R3BFragmentTrackerS494::Exec(const Option_t*)
                     {
                         if (debug_loopout)
                             cout << "Propagate to " << det->GetDetectorName() << endl;
-                      // fPropagator->PropagateToDetectorForward(bestcandidate, det, P_cov_tmp);
+                      if (!fKalmanFilter) fPropagator->PropagateToDetector(bestcandidate, det);
                       
                     }
 
@@ -2710,22 +2697,42 @@ void R3BFragmentTrackerS494::Exec(const Option_t*)
                     //   posZ); By_sum = By_sum + field;
                
                     // Get residues:
-                    auto res = bestcandidate->GetResidual(det->GetDetectorName());
                     Double_t xres = 0., yres = 0., xpull = 0., ypull = 0.;
-                    if (det->res_x > 1e-6)
-                    {
-						xres = res.res_x;
-						x_l[iDet] = hit->GetX() - xres;
-						xpull = res.pull_x; // xres / det->res_x;
-						//cout<<"xres, xpull: "<<xres<<", "<<x_l[iDet]<<" "<<xpull<<endl;
+                    if(fKalmanFilter){
+						auto res = bestcandidate->GetResidual(det->GetDetectorName());
+						if (det->res_x > 1e-6)
+						{
+							xres = res.res_x;
+							x_l[iDet] = hit->GetX() - xres;
+							xpull = res.pull_x; // xres / det->res_x;
+							//cout<<"xres, xpull: "<<xres<<", "<<x_l[iDet]<<" "<<xpull<<endl;
+						}
+						if (det->res_y > 1e-6)
+						{
+							yres = res.res_y;
+							y_l[iDet] = hit->GetY() - yres;
+							ypull = res.pull_y; //yres / det->res_y
+							//cout<<"yres, ypull: "<<yres<<", "<<y_l[iDet]<<" "<<ypull<<endl;
+						}
 					}
-                    if (det->res_y > 1e-6)
-                    {
-						yres = res.res_y;
-						y_l[iDet] = hit->GetY() - yres;
-						ypull = res.pull_y; //yres / det->res_y
-						//cout<<"yres, ypull: "<<yres<<", "<<y_l[iDet]<<" "<<ypull<<endl;
+					else
+					{
+						if(det->res_x > 1e-6)
+						{
+							x_l[iDet] = bestcandidate->GetPosition().X();
+							xres = hit->GetX() - x_l[iDet];
+							xpull = xres / det->res_x;
+						}
+						if (det->res_y > 1e-6)
+						{
+							y_l[iDet] = bestcandidate->GetPosition().Y();
+							yres = hit->GetY() - y_l[iDet];
+							ypull = yres / det->res_y;
+						}
+						
+						
 					}
+				
                    
                     
                     if (hit)
