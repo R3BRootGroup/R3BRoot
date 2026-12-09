@@ -68,7 +68,7 @@ void create_neuland_geo(const Int_t nPlanes = 26 /*, const TString geoTag = "v20
     gGeoManager->Test();
 
     // -------   Geometry file name (output)   ----------------------------------
-    TString geoFileName = TString::Format("%s/geometry/neuland_%ddp.geo.root",
+    TString geoFileName = TString::Format("%s/geometry/neuland_v3_%ddp.geo.root",
                                           TString(gSystem->Getenv("VMCWORKDIR")).Data(),
                                           // geoTag.Data(),
                                           nPlanes / 2);

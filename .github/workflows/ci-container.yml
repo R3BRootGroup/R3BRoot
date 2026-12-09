@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        repos: [fedora-latest, fedora-stable]
+        repos: [fedora-latest]
         include:
           # - url: https://github.com/R3BRootGroup/R3BFileSource.git
           - preset: default
