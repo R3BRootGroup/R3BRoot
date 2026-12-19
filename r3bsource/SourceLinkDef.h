@@ -74,7 +74,6 @@
 #pragma link C++ class R3BFootSiReader+;
 #pragma link C++ class R3BAlpideReader+;
 #pragma link C++ class R3BHmpReader+;
-#pragma link C++ class R3BCalifaJulichReader+;
 #pragma link C++ class R3BRpcReader+;
 #pragma link C++ class R3BPWReader+;
 #pragma link C++ class R3BWhiterabbitPWReader+;
@@ -122,6 +121,9 @@
 #pragma link C++ class EXT_STR_h101_TOFI_onion_t;
 #pragma link C++ class EXT_STR_h101_PTOF_onion_t;
 #pragma link C++ class EXT_STR_h101_PSP_onion_t;
+#pragma link C++ class EXT_STR_h101_CALIFA202103_onion_t;
+#pragma link C++ class EXT_STR_h101_CALIFAJULICH_onion_t;
+#pragma link C++ class EXT_STR_h101_CALIFA202205_onion_t;
 #pragma link C++ class EXT_STR_h101_CALIFA202402_onion_t;
 #pragma link C++ class EXT_STR_h101_CALIFA202506_onion_t;
 #pragma link C++ class EXT_STR_h101_WRNEULAND_onion_t;
