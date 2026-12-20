@@ -58,13 +58,13 @@ R3BLosMapped2CalPar::~R3BLosMapped2CalPar()
 InitStatus R3BLosMapped2CalPar::Init()
 {
     R3BLOG(info, "");
-    for (size_t i = 0; i < fNofChannels; i++)
+    for (size_t nbch = 0; nbch < fNofChannels; nbch++)
     {
-        for (size_t k = 0; k < fNofTypes; k++)
+        for (size_t type = 0; type < fNofTypes; type++)
         {
-            for (size_t d = 0; d < fNofDetectors; d++)
-                Icount[d][i][k] = 0;
-            Icounttrig[i][k] = 0;
+            Icounttrig[nbch][type] = 0;
+            for (size_t nbd = 0; nbd < fNofDetectors; nbd++)
+                Icount[nbd][nbch][type] = 0;
         }
     }
     FairRootManager* rm = FairRootManager::Instance();
@@ -162,33 +162,35 @@ void R3BLosMapped2CalPar::FinishTask()
     fCal_Par->setChanged();
 
     R3BLOG(info, "Calibration of LOS detector");
-    for (size_t d = 0; d < fNofDetectors; d++)
+    for (size_t nbd = 0; nbd < fNofDetectors; nbd++)
     {
-        for (size_t i = 0; i < fNofChannels; i++)
+        for (size_t nbch = 0; nbch < fNofChannels; nbch++)
         {
-            for (size_t k = 0; k < fNofTypes; k++)
+            for (size_t type = 0; type < fNofTypes; type++)
             {
-                if (Icount[d][i][k] > fMinStats)
+                if (Icount[nbd][nbch][type] > fMinStats)
                 {
                     R3BLOG(info,
-                           "Detector: " << d + 1 << ", Channel: " << i + 1 << ", Type: " << k
-                                        << ", Count: " << Icount[d][i][k]);
+                           "Detector: " << nbd + 1 << ", Channel: " << nbch + 1 << ", Type: " << type
+                                        << ", Count: " << Icount[nbd][nbch][type]);
                 }
             }
         }
     }
 
     R3BLOG(info, "Calibration of trigger signals from LOS detector");
-    for (size_t i = 0; i < fNofChannels; i++)
+    for (size_t nbch = 0; nbch < fNofChannels; nbch++)
     {
-        for (size_t k = 0; k < fNofTypes; k++)
+        for (size_t type = 0; type < fNofTypes; type++)
         {
-            if (Icounttrig[i][k] > fMinStats)
+            if (Icounttrig[nbch][type] > fMinStats)
             {
-                if (k == 0)
-                    R3BLOG(info, "VFTX channel: " << i + 1 << ", Counts: " << Icounttrig[i][k]);
+                if (type == 0)
+                    R3BLOG(info, "VFTX channel: " << nbch + 1 << ", Counts: " << Icounttrig[nbch][type]);
                 else
-                    R3BLOG(info, "Tamex Channel: " << i + 1 << ", Type: " << k << ", Counts: " << Icounttrig[i][k]);
+                    R3BLOG(
+                        info,
+                        "Tamex Channel: " << nbch + 1 << ", Type: " << type << ", Counts: " << Icounttrig[nbch][type]);
             }
         }
     }

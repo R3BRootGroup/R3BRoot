@@ -11,16 +11,16 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-#ifndef R3BMusliCal2Hit_H
-#define R3BMusliCal2Hit_H 1
+#pragma once
 
-#include "TArrayD.h"
+#include <TArrayD.h>
+#include <cmath>
 
-#include "FairTask.h"
 #include "R3BFrsData.h"
 #include "R3BFrsSciTofCalData.h"
 #include "R3BMusliCalData.h"
 #include "R3BMusliHitData.h"
+#include <FairTask.h>
 
 #define MAX_MULT_MUSLI 100
 #define MAX_NUM_GROUPS_CAL 15
@@ -125,5 +125,3 @@ class R3BMusliCal2Hit : public FairTask
     // Class definition
     ClassDef(R3BMusliCal2Hit, 1)
 };
-
-#endif /* R3BMusliCal2Hit_H */
