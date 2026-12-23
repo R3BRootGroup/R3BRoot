@@ -63,7 +63,7 @@
         "Linux",
         "MacOS"
     ],
-    "license": "LGPL-3.0-only",
+    "license": "GPLv3",
     "keywords": [
         "Geant4",
         "c-plus-plus",
@@ -123,6 +123,11 @@
         {
             "name": "Chatillon, Audrey",
             "affiliation": "CEA, DAM, DIF, 91297 Arpajon, France"
+        },
+        {
+            "name": "Duer, Meytal",
+            "orcid": "0000-0002-4241-1938",
+            "affiliation": "GSI Helmholtzzentrum für Schwerionenforschung, 64291 Darmstadt, Germany"
         },
         {
             "name": "Feijoo-Fontán, Martina",
@@ -274,11 +279,6 @@
             "name": "Xarepe, Manuel",
             "orcid": "0000-0003-1966-2234",
             "affiliation": "Faculty of Science of the University of Lisbon, 1749-016 Lisboa, Portugal"
-        },
-        {
-            "name": "Duer, Meytal",
-            "orcid": "0000-0002-4241-1938",
-            "affiliation": "GSI Helmholtzzentrum für Schwerionenforschung, 64291 Darmstadt, Germany"
         }
     ],
     "contributors": [
