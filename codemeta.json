@@ -5,11 +5,11 @@
   "codeRepository": "https://github.com/R3BRootGroup/R3BRoot",
   "contIntegration": "https://github.com/R3BRootGroup/R3BRoot/actions",
   "name": "R3BRoot",
-  "softwareVersion": "26.03.0",
+  "softwareVersion": "jun26",
   "description": "Software for simulations and data analysis of Reactions with Relativistic Radioactive Beams (R3B) experiments at GSI/FAIR",
   "dateCreated": "2009-04-14",
   "datePublished": "2009-08-01",
-  "dateModified": "2026-03-22",
+  "dateModified": "2026-06-13",
   "downloadUrl": "https://github.com/R3BRootGroup/R3BRoot/archive/refs/tags/mar26.tar.gz",
   "issueTracker": "https://github.com/R3BRootGroup/R3BRoot/issues",
   "readme": "https://github.com/R3BRootGroup/R3BRoot/blob/dev/README.md",
@@ -55,7 +55,16 @@
     "macOS"
   ],
   "softwareRequirements": [
-    "FairRoot, FairSoft"
+    {
+      "@type": "SoftwareSourceCode",
+      "name": "FairRoot",
+      "version": "18.8.2"
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "name": "FairSoft",
+      "version": "jan24p6"
+    }
   ],
   "maintainer": {
     "@type": "Person",
