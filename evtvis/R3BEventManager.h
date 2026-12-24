@@ -15,24 +15,24 @@
 
 #include <FairEventManager.h>
 
-class R3BIonName;
-
 class R3BEventManager : public FairEventManager
 {
   public:
-    static R3BEventManager* Instance();
     R3BEventManager();
-    virtual ~R3BEventManager() { ; }
-    virtual void AddParticlesToPdgDataBase(Int_t pdgCode);
-    virtual void SetScaleByEnergy(Bool_t scale) { fScaleByEnergy = scale; }
-    virtual Bool_t IsScaleByEnergy() { return fScaleByEnergy; }
+    ~R3BEventManager() override;
 
-  protected:
-    Bool_t fScaleByEnergy; //!
+    [[nodiscard]] static R3BEventManager* Instance() { return fgInstance; }
 
-    R3BIonName* fIonName;
+    void Init(Int_t visopt = 1, Int_t vislvl = 5, Int_t maxvisnds = 10000) override;
+    void AddParticlesToPdgDataBase(Int_t pdgCode = 0) override;
+
+    void SetScaleByEnergy(bool scale) { fScaleByEnergy = scale; }
+    [[nodiscard]] bool IsScaleByEnergy() const { return fScaleByEnergy; }
 
   private:
-    static R3BEventManager* fgRinstance; //!
-    ClassDef(R3BEventManager, 1);
+    bool fScaleByEnergy = false;
+
+    inline static R3BEventManager* fgInstance = nullptr;
+
+    ClassDefOverride(R3BEventManager, 1);
 };

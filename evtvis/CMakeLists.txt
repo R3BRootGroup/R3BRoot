@@ -14,16 +14,14 @@
 set(SRCS
     R3BEventManager.cxx
     R3BEventManagerEditor.cxx
-    R3BCalifaEventDisplay.cxx
-    R3BCalifaClusterEventDisplay.cxx
+    R3BCalifaDraw.cxx
     R3BMCTracks.cxx
     R3BIonName.cxx)
 
 set(HEADERS
     R3BEventManager.h
     R3BEventManagerEditor.h
-    R3BCalifaEventDisplay.h
-    R3BCalifaClusterEventDisplay.h
+    R3BCalifaDraw.h
     R3BMCTracks.h
     R3BIonName.h)
 
@@ -40,21 +38,8 @@ add_library_with_dictionary(
     ${CMAKE_CURRENT_SOURCE_DIR}
     DEPENDENCIES
     ROOT::Eve
+    ROOT::Geom
     FairRoot::EventDisplay
-    R3BCalifa)
-
-# set(DEPENDENCIES
-#     Field
-#     R3BData
-#     R3BCalifa
-#     Geane
-#     EventDisplay
-#     Eve
-#     Gui
-#     Ged
-#     RGL
-#     Graf3d
-#     Geom
-#     GeomPainter)
+    R3BBase)
 
 add_subdirectory(test)

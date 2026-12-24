@@ -16,37 +16,31 @@
 #include <TGedFrame.h>
 
 class R3BEventManager;
-class TGNumberEntry;
 class TGCheckButton;
-class TEveGValuator;
 
+/** Editor for the R3B-specific options of R3BEventManager. ROOT finds it by its name ("<class>Editor").
+ ** Event navigation is provided by the editor of the base class, FairEventManagerEditor. **/
 class R3BEventManagerEditor : public TGedFrame
 {
-    R3BEventManagerEditor(const R3BEventManagerEditor&);            // Not implemented
-    R3BEventManagerEditor& operator=(const R3BEventManagerEditor&); // Not implemented
-
-  protected:
-    TObject* fObject;
-    R3BEventManager* fManager;
-    TGNumberEntry *fCurrentEvent, *fCurrentPDG;
-    TGCheckButton* fVizPri;
-    TGCheckButton* fScaleE;
-    TEveGValuator *fMinEnergy, *fMaxEnergy;
-
   public:
-    R3BEventManagerEditor(const TGWindow* p = 0,
-                          Int_t width = 170,
-                          Int_t height = 30,
-                          UInt_t options = kChildFrame,
-                          Pixel_t back = GetDefaultFrameBackground());
-    virtual ~R3BEventManagerEditor() {}
-    void SetModel(TObject* obj);
-    virtual void SelectEvent();
-    virtual void SelectPDG();
-    void DoVizPri();
-    virtual void MaxEnergy();
-    virtual void MinEnergy();
-    virtual void Init();
-    virtual void DoScaleE();
-    ClassDef(R3BEventManagerEditor, 0); // Specialization of TGedEditor for proper update propagation to TEveManager.
+    explicit R3BEventManagerEditor(const TGWindow* parent = nullptr,
+                                   Int_t width = 170,
+                                   Int_t height = 30,
+                                   UInt_t options = kChildFrame,
+                                   Pixel_t back = GetDefaultFrameBackground());
+    ~R3BEventManagerEditor() override = default;
+
+    R3BEventManagerEditor(const R3BEventManagerEditor&) = delete;
+    R3BEventManagerEditor& operator=(const R3BEventManagerEditor&) = delete;
+
+    void SetModel(TObject* obj) override;
+
+    /** Slot of the "Scale by Energy" button. It is applied to the next event drawn. **/
+    void DoScaleE();
+
+  private:
+    R3BEventManager* fManager = nullptr;
+    TGCheckButton* fScaleE = nullptr;
+
+    ClassDefOverride(R3BEventManagerEditor, 0);
 };

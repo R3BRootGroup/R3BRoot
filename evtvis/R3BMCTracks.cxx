@@ -14,230 +14,179 @@
 #include "R3BMCTracks.h"
 #include "R3BEventManager.h"
 
-#include <FairEventManager.h> // for FairEventManager
 #include <FairLogger.h>
-#include <FairRootManager.h> // for FairRootManager
+#include <FairRootManager.h>
 
-#include <TClonesArray.h>        // for TClonesArray
-#include <TEveManager.h>         // for TEveManager, gEve
-#include <TEvePathMark.h>        // for TEvePathMark
-#include <TEveTrack.h>           // for TEveTrackList, TEveTrack
-#include <TEveTrackPropagator.h> // for TEveTrackPropagator
-#include <TEveVector.h>          // for TEveVector, TEveVectorT
-#include <TGeoTrack.h>           // for TGeoTrack
-#include <TMathBase.h>           // for Max, Min
-#include <TObjArray.h>           // for TObjArray
-#include <TParticle.h>           // for TParticle
-#include <cstring>               // for strcmp
-#include <iostream>
+#include <TClonesArray.h>
+#include <TEveManager.h>
+#include <TEvePathMark.h>
+#include <TEveTrack.h>
+#include <TEveTrackPropagator.h>
+#include <TEveVector.h>
+#include <TGeoTrack.h>
+#include <TParticle.h>
+
+#include <algorithm>
+#include <cmath>
 #include <sstream>
-#include <string>
+#include <string_view>
 
-using std::cout;
-using std::endl;
+namespace
+{
+    constexpr int ionOffset = 1000000000;  // PDG ion code: 10LZZZAAAI
+    constexpr int specialOffset = 5000000; // Above this, FairRoot defines no color
+    constexpr Color_t defaultColor = 12;   // Dark gray
+    constexpr double maxLineWidth = 15.;
 
-// -----   Default constructor   -------------------------------------------
+    const TParticle* GetParticle(const TGeoTrack* track)
+    {
+        return track ? dynamic_cast<const TParticle*>(track->GetParticle()) : nullptr;
+    }
+
+    double GetKineticEnergy(const TParticle& particle) // in MeV
+    {
+        return (particle.Energy() - particle.GetCalcMass()) * 1000.;
+    }
+} // namespace
+
 R3BMCTracks::R3BMCTracks(const char* name, Int_t iVerbose)
     : FairTask(name, iVerbose)
-    , fEveTrList(new TObjArray(16))
 {
 }
 
 InitStatus R3BMCTracks::Init()
 {
-    if (fVerbose > 1)
-        cout << "R3BMCTracks::Init()" << endl;
-
-    auto fManager = FairRootManager::Instance();
-    fTrackList = dynamic_cast<TClonesArray*>(fManager->GetObject("GeoTracks"));
-    if (fTrackList == 0)
-    {
-        cout << "FairMCPointDraw::Init()  branch " << GetName() << " Not found! Task will be deactivated " << endl;
-        SetActive(kFALSE);
-    }
-    if (fVerbose > 2)
-        cout << "FairMCTracks::Init() get track list" << fTrackList << endl;
-    if (fVerbose > 2)
-        cout << "FairMCTracks::Init()  create propagator" << endl;
-
     fEventManager = R3BEventManager::Instance();
-    if (fVerbose > 2)
-        cout << "FairMCTracks::Init() get instance of FairEventManager " << endl;
-    fEvent = "Current Event";
-    MinEnergyLimit = fEventManager->GetEvtMinEnergy();
-    MaxEnergyLimit = fEventManager->GetEvtMaxEnergy();
-    PEnergy = 0;
-    if (IsActive())
-        return kSUCCESS;
-    else
+    if (!fEventManager)
+    {
+        LOG(error) << "R3BMCTracks::Init() R3BEventManager not found. Task will be deactivated";
+        SetActive(kFALSE);
         return kERROR;
-}
-
-void R3BMCTracks::Exec(Option_t*)
-{
-    if (IsActive())
-    {
-        if (fVerbose > 1)
-            cout << " FairMCTracks::Exec " << endl;
-        TGeoTrack* tr;
-        const Double_t* point;
-
-        Reset();
-
-        for (size_t i = 0; i < fTrackList->GetEntriesFast(); i++)
-        {
-            if (fVerbose > 2)
-                cout << "FairMCTracks::Exec " << i << endl;
-            tr = dynamic_cast<TGeoTrack*>(fTrackList->At(i));
-            auto Par = dynamic_cast<TParticle*>(tr->GetParticle());
-
-            PEnergy = (Par->Energy() - Par->GetCalcMass()) * 1000; //[MeV]
-            MinEnergyLimit = TMath::Min(PEnergy - 10, MinEnergyLimit);
-            MinEnergyLimit = TMath::Max(0.0, MinEnergyLimit);
-            MaxEnergyLimit = TMath::Max(PEnergy + 10, MaxEnergyLimit);
-
-            fEventManager->SetMaxEnergy(MaxEnergyLimit + 1);
-
-            if (fVerbose > 2)
-                cout << "MinEnergyLimit " << MinEnergyLimit << " MaxEnergyLimit " << MaxEnergyLimit << endl;
-            if (fEventManager->IsPriOnly() && Par->GetMother(0) > -1)
-                continue;
-            if (fEventManager->GetCurrentPDG() != 0 && fEventManager->GetCurrentPDG() != tr->GetPDG())
-                continue;
-
-            if (fVerbose > 2)
-                cout << "PEnergy " << PEnergy << " Min " << fEventManager->GetMinEnergy() << " Max "
-                     << fEventManager->GetMaxEnergy() << endl;
-            if ((PEnergy < fEventManager->GetMinEnergy()) || (PEnergy > fEventManager->GetMaxEnergy()))
-                continue;
-
-            (dynamic_cast<R3BEventManager*>(fEventManager))->AddParticlesToPdgDataBase(tr->GetPDG());
-            if (fVerbose > 3)
-                cout << "Particle with PDG " << tr->GetPDG() << " added to DataBase " << endl;
-            if (fVerbose > 3)
-                cout << "Particle  " << Par << " and propagator " << fTrPr << endl;
-
-            Int_t Np = tr->GetNpoints();
-            fTrList = GetTrGroup(Par);
-            if (fVerbose > 3)
-                cout << "Track list: " << fTrList << " - " << fTrList->GetLimP() << " - " << fTrList->GetMaxP() << endl;
-            auto track = new TEveTrack(Par, tr->GetPDG(), fTrPr);
-            if (fVerbose > 3)
-                cout << "Track: " << track << " - " << track->GetPdg() << " - " << track->GetLabel() << endl;
-            if (tr->GetPDG() > 5000000)
-            {
-                track->SetLineColor(12);
-            }
-            else
-            {
-                track->SetLineColor(fEventManager->Color(tr->GetPDG()));
-            }
-            track->SetLineStyle(9);
-
-            // Set Title / Tooltip
-            std::ostringstream oss;
-            if (tr->GetPDG() < 5000000)
-            {
-                oss << "PDG: " << tr->GetPDG() << ", name: " << Par->GetTitle() << "\nTrackID: " << i
-                    << ", MotherID: " << Par->GetMother(0) << "\nMass: " << Par->GetMass() * 1000. << " MeV"
-                    << "\nE: " << PEnergy << " MeV"
-                    << "\nStrangeness: " << Par->Strangeness() << "\nT: " << Par->T() / 1e-9 << " ns";
-            }
-            else
-            {
-                auto mass = (tr->GetPDG() / 10) % 1000;
-                oss << "PDG: " << tr->GetPDG() << ", name: " << Par->GetTitle() << "\nTrackID: " << i
-                    << ", MotherID: " << Par->GetMother(0) << "\nMass: " << mass << " (A)"
-                    << "\nE: " << PEnergy / mass << " MeV/u"
-                    << "\nStrangeness: " << Par->Strangeness() << "\nT: " << Par->T() / 1e-9 << " ns";
-            }
-            track->SetTitle(oss.str().c_str());
-
-            // Set the line width depending on energy
-            if ((dynamic_cast<R3BEventManager*>(fEventManager))->IsScaleByEnergy())
-            {
-                auto lineWidth =
-                    (Int_t)(PEnergy / TMath::Min(fEventManager->GetMaxEnergy(), (Float_t)MaxEnergyLimit) * 15.0);
-                if (fVerbose > 3)
-                    cout << "lineWidth: " << lineWidth << " for track " << track->GetPdg() << " - " << Par->GetTitle()
-                         << endl;
-
-                if (lineWidth > 0)
-                {
-                    track->SetLineWidth(lineWidth);
-                    if (Par->GetMother(0) > -1)
-                        track->SetLineStyle(2);
-                }
-                else
-                {
-                    track->SetLineStyle(1);
-                    track->SetLineWidth(1);
-                }
-            }
-
-            for (size_t n = 0; n < Np; n++)
-            {
-                point = tr->GetPoint(n);
-                track->SetPoint(n, point[0], point[1], point[2]);
-                auto pos = TEveVector(point[0], point[1], point[2]);
-                auto path = std::make_unique<TEvePathMark>();
-                path->fV = pos;
-                path->fTime = point[3];
-                if (n == 0)
-                {
-                    auto Mom = TEveVector(Par->Px(), Par->Py(), Par->Pz());
-                    path->fP = Mom;
-                }
-                if (fVerbose > 3)
-                    cout << "Path marker added " << path.get() << endl;
-
-                track->AddPathMark(*path);
-
-                if (fVerbose > 3)
-                    cout << "Path marker added " << path.get() << endl;
-            }
-            fTrList->AddElement(track);
-            if (fVerbose > 3)
-                cout << "track added " << track->GetName() << endl;
-        }
-        fEventManager->SetEvtMaxEnergy(MaxEnergyLimit);
-        fEventManager->SetEvtMinEnergy(MinEnergyLimit);
-        gEve->Redraw3D(kFALSE);
     }
-}
 
-void R3BMCTracks::Reset()
-{
-    for (size_t i = 0; i < fEveTrList->GetEntriesFast(); i++)
+    fGeoTracks = dynamic_cast<TClonesArray*>(FairRootManager::Instance()->GetObject("GeoTracks"));
+    if (!fGeoTracks)
     {
-        auto ele = static_cast<TEveTrackList*>(fEveTrList->At(i));
-        gEve->RemoveElement(ele, fEventManager);
+        LOG(error) << "R3BMCTracks::Init() Branch GeoTracks not found (was the simulation run with "
+                      "FairRunSim::SetStoreTraj(true)?). Task will be deactivated";
+        SetActive(kFALSE);
+        return kERROR;
     }
-    fEveTrList->Clear();
+
+    return kSUCCESS;
 }
 
-TEveTrackList* R3BMCTracks::GetTrGroup(TParticle* P)
+void R3BMCTracks::Exec(Option_t* /*option*/)
 {
-    fTrList = 0;
-    for (size_t i = 0; i < fEveTrList->GetEntriesFast(); i++)
+    ClearTracks();
+
+    const auto nTracks = fGeoTracks->GetEntriesFast();
+
+    double maxEnergy = 0.; // Highest kinetic energy in this event
+    for (Int_t i = 0; i < nTracks; i++)
     {
-        auto TrListIn = static_cast<TEveTrackList*>(fEveTrList->At(i));
-        if (strcmp(TrListIn->GetName(), P->GetName()) == 0)
+        if (const auto* particle = GetParticle(dynamic_cast<TGeoTrack*>(fGeoTracks->At(i))))
         {
-            fTrList = TrListIn;
-            break;
+            maxEnergy = std::max(maxEnergy, GetKineticEnergy(*particle));
         }
     }
-    if (fTrList == 0)
+
+    for (Int_t i = 0; i < nTracks; i++)
     {
-        fTrPr = new TEveTrackPropagator();
-        fTrList = new TEveTrackList(P->GetName(), fTrPr);
-        fTrList->SetMainColor(fEventManager->Color(P->GetPdgCode()));
-        fEveTrList->Add(fTrList);
-        gEve->AddElement(fTrList, fEventManager);
-        fTrList->SetRnrLine(kTRUE);
+        auto* geoTrack = dynamic_cast<TGeoTrack*>(fGeoTracks->At(i));
+        const auto* particle = GetParticle(geoTrack);
+        if (!particle)
+        {
+            continue;
+        }
+
+        const auto pdg = geoTrack->GetPDG();
+        const auto energy = GetKineticEnergy(*particle);
+        const bool isSecondary = particle->GetMother(0) > -1;
+
+        // Must be done before asking for the particle name
+        fEventManager->AddParticlesToPdgDataBase(pdg);
+
+        auto* group = GetTrackGroup(*particle);
+        // Owned by the track list. TEveTrack only reads the particle.
+        auto* track = new TEveTrack(const_cast<TParticle*>(particle), pdg, group->GetPropagator());
+        track->SetLineColor(pdg > specialOffset ? defaultColor : fEventManager->Color(pdg));
+        track->SetLineStyle(9);
+
+        if (fEventManager->IsScaleByEnergy() && maxEnergy > 0.)
+        {
+            const auto width = std::clamp(std::round(energy / maxEnergy * maxLineWidth), 1., maxLineWidth);
+            track->SetLineWidth(static_cast<Width_t>(width));
+            if (isSecondary)
+            {
+                track->SetLineStyle(2);
+            }
+        }
+
+        // Tooltip
+        std::ostringstream title;
+        title << "PDG: " << pdg << ", name: " << particle->GetTitle() << "\nTrackID: " << i
+              << ", MotherID: " << particle->GetMother(0);
+        const auto massNumber = pdg >= ionOffset ? (pdg / 10) % 1000 : 0;
+        if (massNumber > 0)
+        {
+            title << "\nMass: " << massNumber << " (A)\nE: " << energy / massNumber << " MeV/u";
+        }
+        else
+        {
+            title << "\nMass: " << particle->GetMass() * 1000. << " MeV\nE: " << energy
+                  << " MeV\nStrangeness: " << particle->Strangeness();
+        }
+        title << "\nT: " << particle->T() / 1e-9 << " ns";
+        track->SetTitle(title.str().c_str());
+
+        // Trajectory
+        for (Int_t n = 0; n < geoTrack->GetNpoints(); n++)
+        {
+            const auto* point = geoTrack->GetPoint(n); // x, y, z, t
+            track->SetPoint(n, point[0], point[1], point[2]);
+
+            TEvePathMarkD mark;
+            mark.fV.Set(point[0], point[1], point[2]);
+            mark.fTime = point[3];
+            if (n == 0)
+            {
+                mark.fP.Set(particle->Px(), particle->Py(), particle->Pz());
+            }
+            track->AddPathMark(mark);
+        }
+        group->AddElement(track);
     }
-    return fTrList;
+
+    gEve->Redraw3D(kFALSE);
+}
+
+void R3BMCTracks::ClearTracks()
+{
+    for (auto* group : fTrackGroups)
+    {
+        gEve->RemoveElement(group, fEventManager);
+    }
+    fTrackGroups.clear();
+}
+
+TEveTrackList* R3BMCTracks::GetTrackGroup(const TParticle& particle)
+{
+    const std::string_view name = particle.GetName();
+    const auto group = std::find_if(
+        fTrackGroups.begin(), fTrackGroups.end(), [&](TEveTrackList* list) { return name == list->GetName(); });
+    if (group != fTrackGroups.end())
+    {
+        return *group;
+    }
+
+    // Owned by gEve, which deletes it in ClearTracks()
+    auto* newGroup = new TEveTrackList(particle.GetName(), new TEveTrackPropagator());
+    newGroup->SetMainColor(fEventManager->Color(particle.GetPdgCode()));
+    newGroup->SetRnrLine(kTRUE);
+    gEve->AddElement(newGroup, fEventManager);
+    fTrackGroups.push_back(newGroup);
+    return newGroup;
 }
 
 ClassImp(R3BMCTracks)
