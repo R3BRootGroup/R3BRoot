@@ -100,7 +100,12 @@ void create_califa_geo_selector(const std::string expNumber = "nominal",
     std::string installedCrystalsFile = "califa_AllCrystalsInstalled.txt";
     std::string_view expId(expNumber);
 
-    if (expId.compare(0, 4, "g249") == 0)
+    if (expId.compare(0, 4, "g256") == 0)
+    {
+        installedCrystalsFile = "califa_InstalledCrystals_Jan2024.txt";
+        geoTag = "v2028.3";
+    }
+    else if (expId.compare(0, 4, "g249") == 0)
     {
         installedCrystalsFile = "califa_InstalledCrystals_Jan2024.txt";
         geoTag = "v2025.6";
@@ -166,6 +171,13 @@ void create_califa_geo_selector(const std::string expNumber = "nominal",
     if (expId.compare(0, 4, "s494") == 0 || expId.compare(0, 4, "s444") == 0 || expId.compare(0, 4, "s467") == 0)
     {
         std::cout << "\033[31m No alignment data for this experiment yet \033[0m " << std::endl << std::endl;
+    }
+    else if (expId.compare(0, 4, "g256") == 0)
+    {
+        DisplCalifa[0].SetX(170.0); // 0: Mes, 1: Wix
+        DisplCalifa[0].SetZ(0.0);
+        DisplCalifa[1].SetX(0.0);
+        DisplCalifa[1].SetZ(0.0);
     }
     else if (expId.compare(0, 4, "g249") == 0)
     {
@@ -1798,6 +1810,10 @@ void create_califa_geo(const int index = 0)
         create_califa_geo_selector("g249");
     }
     else if (index == 6)
+    {
+        create_califa_geo_selector("g256");
+    }
+    else if (index == 7)
     {
         create_califa_geo_selector("nominal", "full", true);
     }

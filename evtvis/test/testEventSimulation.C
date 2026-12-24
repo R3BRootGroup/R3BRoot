@@ -40,7 +40,7 @@ void testEventSimulation(const int nbevents = 10)
     // Basic simulation setup
     auto run = new FairRunSim();
     run->SetName("TGeant4");
-    run->SetStoreTraj(false);
+    run->SetStoreTraj(true); // needed by R3BMCTracks
     run->SetMaterials("media_r3b.geo");
     run->SetSink(new FairRootFileSink(simufile));
 

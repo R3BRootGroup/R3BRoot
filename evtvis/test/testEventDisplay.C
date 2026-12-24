@@ -11,7 +11,7 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-void testEventDisplay()
+void testEventDisplay(const bool showDisplay = false)
 {
     auto fRun = new FairRunAna();
     fRun->SetSource(new FairFileSource("test.simu.root"));
@@ -27,7 +27,10 @@ void testEventDisplay()
     auto Track = new R3BMCTracks("Monte-Carlo Tracks");
 
     fMan->AddTask(Track);
-    // fMan->Init();
+    if (showDisplay && !gROOT->IsBatch())
+    {
+        fMan->Init();
+    }
 
     std::cout << "Macro finished successfully." << std::endl;
 }

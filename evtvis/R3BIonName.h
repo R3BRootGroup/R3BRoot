@@ -18,23 +18,11 @@
 
 #pragma once
 
-#include <TNamed.h>
+#include <string_view>
 
-class R3BIonName : public TNamed
+class R3BIonName
 {
   public:
-    /** Default constructor **/
-    R3BIonName();
-
-    /** Destructor **/
-    virtual ~R3BIonName() = default;
-
-    /** Accessors **/
-    /**
-     * Return the ion name if exists
-     */
-    Bool_t GetIonName(Int_t element, Char_t* name);
-
-  public:
-    ClassDef(R3BIonName, 1);
+    /** Chemical symbol for atomic number Z (1-118), or an empty string if Z is out of range **/
+    [[nodiscard]] static std::string_view GetIonName(int atomicNumber);
 };
