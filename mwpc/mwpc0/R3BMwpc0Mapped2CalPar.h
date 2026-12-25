@@ -12,23 +12,25 @@
  ******************************************************************************/
 
 // ----------------------------------------------------------------
-// -----         R3BMwpc0Mapped2CalPar source file            -----
+// -----         R3BMwpc0Mapped2CalPar header file            -----
 // -----     Created 09/10/19 by J.L. Rodriguez-Sanchez       -----
 // ----------------------------------------------------------------
 
-#ifndef R3BMwpc0Mapped2CalPar_H
-#define R3BMwpc0Mapped2CalPar_H 1
+#pragma once
 
-#include "FairTask.h"
-#include "TH1F.h"
+#include <FairTask.h>
 
-class TClonesArray;
+#include <Rtypes.h>
+
+#include <vector>
+
 class R3BMwpc0CalPar;
-class R3BEventHeader;
+class TClonesArray;
+class TH1F;
 
+// Search of the pedestal of each pad
 class R3BMwpc0Mapped2CalPar : public FairTask
 {
-
   public:
     /** Default constructor **/
     R3BMwpc0Mapped2CalPar();
@@ -37,31 +39,31 @@ class R3BMwpc0Mapped2CalPar : public FairTask
     R3BMwpc0Mapped2CalPar(const char* name, Int_t iVerbose = 1);
 
     /** Destructor **/
-    virtual ~R3BMwpc0Mapped2CalPar();
+    ~R3BMwpc0Mapped2CalPar() override = default;
 
-    /** Virtual method Init **/
-    virtual InitStatus Init();
+    /** Method Init **/
+    InitStatus Init() override;
 
-    /** Virtual method Exec **/
-    virtual void Exec(Option_t* opt);
+    /** Method Exec **/
+    void Exec(Option_t* /*option*/) override;
 
-    /** Virtual method FinishTask **/
-    virtual void FinishTask();
+    /** Method FinishTask **/
+    void FinishTask() override;
 
-    /** Virtual method ReInit **/
-    virtual InitStatus ReInit();
+    /** Method ReInit **/
+    InitStatus ReInit() override;
 
     /** Virtual method Search pedestals **/
     virtual void SearchPedestals();
 
     /** Accessor functions **/
-    const Int_t GetNumPadsX() { return fNumPadX; }
-    const Int_t GetNumPadsY() { return fNumPadY; }
-    const Int_t GetNumParametersFit() { return fNumParams; }
-    const Int_t GetCalRange_left() { return fMapHistos_left; }
-    const Int_t GetCalRange_right() { return fMapHistos_right; }
-    const Int_t GetCalRange_bins() { return fMapHistos_bins; }
-    const Int_t GetMinStadistics() { return fMinStadistics; }
+    [[nodiscard]] Int_t GetNumPadsX() const { return fNumPadX; }
+    [[nodiscard]] Int_t GetNumPadsY() const { return fNumPadY; }
+    [[nodiscard]] Int_t GetNumParametersFit() const { return fNumParams; }
+    [[nodiscard]] Int_t GetCalRange_left() const { return fMapHistos_left; }
+    [[nodiscard]] Int_t GetCalRange_right() const { return fMapHistos_right; }
+    [[nodiscard]] Int_t GetCalRange_bins() const { return fMapHistos_bins; }
+    [[nodiscard]] Int_t GetMinStadistics() const { return fMinStadistics; }
 
     void SetNumPadsX(Int_t numberPadsX) { fNumPadX = numberPadsX; }
     void SetNumPadsY(Int_t numberPadsY) { fNumPadY = numberPadsY; }
@@ -72,24 +74,23 @@ class R3BMwpc0Mapped2CalPar : public FairTask
     void SetMinStadistics(Int_t minstad) { fMinStadistics = minstad; }
 
   protected:
-    // Number of histograms, limits and bining
-    Int_t fNumPadX;
-    Int_t fNumPadY;
-    Int_t fNumParams;
-    Int_t fMapHistos_left;
-    Int_t fMapHistos_right;
-    Int_t fMapHistos_bins;
+    // Number of pads and parameters
+    Int_t fNumPadX = 64;
+    Int_t fNumPadY = 64;
+    Int_t fNumParams = 2;
 
-    // Minimum stadistics and parameters
-    Int_t fMinStadistics;
+    // Limits and binning of the histograms
+    Int_t fMapHistos_left = 0;
+    Int_t fMapHistos_right = 270000;
+    Int_t fMapHistos_bins = 27000;
 
-    R3BMwpc0CalPar* fPad_Par;        /**< Parameter container. >*/
-    TClonesArray* fMwpcMappedDataCA; /**< Array with Mapped-input data. >*/
+    // Minimum statistics to fit the histograms
+    Int_t fMinStadistics = 100;
 
-    TH1F** fh_Map_q_pad;
+    R3BMwpc0CalPar* fPad_Par = nullptr;        //! Parameter container
+    TClonesArray* fMwpcMappedDataCA = nullptr; //! Array with Mapped-input data
+    std::vector<TH1F*> fh_Map_q_pad;           //! One per pad, owned by ROOT
 
   public:
-    ClassDef(R3BMwpc0Mapped2CalPar, 0);
+    ClassDefOverride(R3BMwpc0Mapped2CalPar, 0);
 };
-
-#endif

@@ -11,27 +11,22 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-// ----------------------------------------------------------------
-// -----            R3BMwpc2Mapped2Cal source file            -----
-// -----     Created 10/10/19 by J.L. Rodriguez-Sanchez       -----
-// ----------------------------------------------------------------
+// ---------------------------------------------------------------
+// -----         R3BMwpc2Mapped2Cal source file              -----
+// -----    Created 07/10/19 by J.L. Rodriguez-Sanchez       -----
+// ---------------------------------------------------------------
 
-// ROOT headers
-#include "TClonesArray.h"
-#include "TMath.h"
-#include "TRandom.h"
-
-// Fair headers
-#include "FairLogger.h"
-#include "FairRootManager.h"
-#include "FairRunAna.h"
-#include "FairRuntimeDb.h"
-
-// MWPC headers
-#include "R3BMwpc2CalPar.h"
+// R3B headers
 #include "R3BMwpc2Mapped2Cal.h"
+#include "R3BLogger.h"
+#include "R3BMwpc2CalPar.h"
 #include "R3BMwpcCalData.h"
 #include "R3BMwpcMappedData.h"
+#include "R3BMwpcPedestals.h"
+
+// FAIR headers
+#include <FairRootManager.h>
+#include <FairRuntimeDb.h>
 
 // R3BMwpc2Mapped2Cal: Default Constructor --------------------------
 R3BMwpc2Mapped2Cal::R3BMwpc2Mapped2Cal()
@@ -40,89 +35,75 @@ R3BMwpc2Mapped2Cal::R3BMwpc2Mapped2Cal()
 }
 
 // R3BMwpc2Mapped2Cal: Standard Constructor --------------------------
-R3BMwpc2Mapped2Cal::R3BMwpc2Mapped2Cal(const std::string& name, Int_t iVerbose)
+R3BMwpc2Mapped2Cal::R3BMwpc2Mapped2Cal(const std::string& name, int iVerbose)
     : FairTask(name.c_str(), iVerbose)
-    , NumPadX(0)
-    , NumPadY(0)
-    , NumParams(0)
-    , CalParams(NULL)
-    , fCal_Par(NULL)
-    , fMwpcMappedDataCA(NULL)
-    , fMwpcCalDataCA(NULL)
-    , fOnline(kFALSE)
 {
 }
 
-// Virtual R3BMwpc2Mapped2Cal: Destructor
-R3BMwpc2Mapped2Cal::~R3BMwpc2Mapped2Cal()
-{
-    LOG(info) << "R3BMwpc2Mapped2Cal: Delete instance";
-    if (fMwpcCalDataCA)
-        delete fMwpcCalDataCA;
-}
+// R3BMwpc2Mapped2Cal: Destructor
+R3BMwpc2Mapped2Cal::~R3BMwpc2Mapped2Cal() = default;
 
 void R3BMwpc2Mapped2Cal::SetParContainers()
 {
     // Parameter Container
-    // Reading PadCalPar from FairRuntimeDb
-    FairRuntimeDb* rtdb = FairRuntimeDb::instance();
-    if (!rtdb)
-    {
-        LOG(error) << "FairRuntimeDb not opened!";
-    }
+    // Reading mwpc2CalPar from FairRuntimeDb
+    auto* rtdb = FairRuntimeDb::instance();
+    R3BLOG_IF(fatal, !rtdb, "FairRuntimeDb not found");
 
     fCal_Par = dynamic_cast<R3BMwpc2CalPar*>(rtdb->getContainer("mwpc2CalPar"));
     if (!fCal_Par)
     {
-        LOG(error) << "R3BMwpc2Mapped2Cal::Init() Couldn't get handle on mwpc2CalPar container";
+        R3BLOG(error, "Couldn't get handle on mwpc2CalPar container.");
     }
     else
     {
-        LOG(info) << "R3BMwpc2Mapped2Cal:: mwpc2CalPar container open";
+        R3BLOG(info, "mwpc2CalPar container found.");
     }
-    return;
 }
 
 void R3BMwpc2Mapped2Cal::SetParameter()
 {
     //--- Parameter Container ---
-    NumPadX = fCal_Par->GetNumPadsX();           // Number of Pads in X
-    NumPadY = fCal_Par->GetNumPadsY();           // Number of Pads in Y
-    NumParams = fCal_Par->GetNumParametersFit(); // Number of parameters in the Fit
+    fNumPadX = fCal_Par->GetNumPadsX();           // Number of Pads in X
+    fNumPadY = fCal_Par->GetNumPadsY();           // Number of Pads in Y
+    fNumParams = fCal_Par->GetNumParametersFit(); // Number of parameters in the Fit
+    fCalParams = fCal_Par->GetPadCalParams();     // Array with the Cal parameters
 
-    LOG(info) << "R3BMwpc2Mapped2Cal: NumPadX: " << NumPadX;
-    LOG(info) << "R3BMwpc2Mapped2Cal: NumPadY: " << NumPadY;
-    LOG(info) << "R3BMwpc2Mapped2Cal: Number of fit parameters: " << NumParams;
-
-    CalParams = new TArrayF();
-    Int_t array_size = (NumPadX + NumPadY) * NumParams;
-    CalParams->Set(array_size);
-    CalParams = fCal_Par->GetPadCalParams(); // Array with the Cal parameters
-    return;
+    R3BLOG(info, "NumPadX: " << fNumPadX);
+    R3BLOG(info, "NumPadY: " << fNumPadY);
+    R3BLOG(info, "Number of fit parameters: " << fNumParams);
 }
 
 // -----   Public method Init   --------------------------------------------
 InitStatus R3BMwpc2Mapped2Cal::Init()
 {
-    LOG(info) << "R3BMwpc2Mapped2Cal::Init()";
+    R3BLOG(info, "");
 
     // INPUT DATA
-    FairRootManager* rootManager = FairRootManager::Instance();
+    auto* rootManager = FairRootManager::Instance();
     if (!rootManager)
     {
+        R3BLOG(fatal, "FairRootManager not found");
+        return kFATAL;
+    }
+
+    if (!fCal_Par)
+    {
+        R3BLOG(fatal, "mwpc2CalPar container not found");
         return kFATAL;
     }
 
     fMwpcMappedDataCA = dynamic_cast<TClonesArray*>(rootManager->GetObject("Mwpc2MappedData"));
     if (!fMwpcMappedDataCA)
     {
+        R3BLOG(fatal, "Mwpc2MappedData not found");
         return kFATAL;
     }
 
     // OUTPUT DATA
     // Calibrated data
-    fMwpcCalDataCA = new TClonesArray("R3BMwpcCalData");
-    rootManager->Register("Mwpc2CalData", "MWPC2 Cal", fMwpcCalDataCA, !fOnline);
+    fMwpcCalDataCA = std::make_unique<TClonesArray>("R3BMwpcCalData");
+    rootManager->Register("Mwpc2CalData", "MWPC2 Cal", fMwpcCalDataCA.get(), !fOnline);
 
     SetParameter();
     return kSUCCESS;
@@ -139,65 +120,57 @@ InitStatus R3BMwpc2Mapped2Cal::ReInit()
 // -----   Public method Execution   --------------------------------------------
 void R3BMwpc2Mapped2Cal::Exec(Option_t* /*option*/)
 {
-    // Reset entries in output arrays, local arrays
+    // Reset entries in the output array
     Reset();
 
-    if (!fCal_Par)
-    {
-        LOG(error) << "NO Container Parameter!, pedestals will be set to zero";
-    }
-
     // Reading the Input -- Mapped Data --
-    Int_t nHits = fMwpcMappedDataCA->GetEntriesFast();
-    if (nHits > (NumPadX + NumPadY))
-        LOG(warn) << "R3BMwpc2Mapped2Cal: nHits>(NumPadX+NumPadY)";
-    if (nHits == 0)
-        return;
-
-    Float_t pedestal = 0.0;
-    Int_t nbpad = 0;
+    const auto nHits = fMwpcMappedDataCA->GetEntriesFast();
+    R3BLOG_IF(warn, nHits > fNumPadX + fNumPadY, "nHits>(NumPadX+NumPadY)");
 
     for (Int_t i = 0; i < nHits; i++)
     {
-        auto mappedData = dynamic_cast<R3BMwpcMappedData*>(fMwpcMappedDataCA->At(i));
-        auto planeId = mappedData->GetPlane();
-        auto padId = mappedData->GetPad() - 1;
-        if (planeId == 1) // X
-            nbpad = padId * NumParams;
-        else if (planeId == 2) // X
-            nbpad = (padId + NumPadX / 2) * NumParams;
-        else if (planeId == 3) // Y
-            nbpad = (padId + NumPadX) * NumParams;
-        else
-            LOG(error) << "Plane " << planeId << " does not exist in MWPC2";
+        const auto* mappedData = dynamic_cast<const R3BMwpcMappedData*>(fMwpcMappedDataCA->At(i));
+        if (!mappedData)
+        {
+            continue;
+        }
 
-        pedestal = CalParams->GetAt(nbpad);
-        auto charge = mappedData->GetQ() - pedestal;
+        const auto plane = static_cast<Int_t>(mappedData->GetPlane());
+        const auto pad = static_cast<Int_t>(mappedData->GetPad());
+        const auto index = R3B::Mwpc::GetPadIndex(plane, pad - 1, fNumPadX, true);
+        if (index < 0)
+        {
+            R3BLOG(error, "Plane " << plane << " and pad " << pad << " do not exist in MWPC2");
+            continue;
+        }
+
+        const auto pedestal = static_cast<Float_t>(fCalParams->GetAt(index * fNumParams));
+        const Float_t charge = mappedData->GetQ() - pedestal;
 
         // We accept the hit if the charge is larger than zero
         if (charge > 0)
         {
-            AddCalData(planeId, padId + 1, charge);
+            AddCalData(plane, pad, charge);
         }
     }
-    return;
 }
 
 // -----   Public method Reset   ------------------------------------------------
 void R3BMwpc2Mapped2Cal::Reset()
 {
-    LOG(debug) << "Clearing Mwpc2CalData Structure";
+    R3BLOG(debug1, "Clearing Mwpc2CalData Structure");
     if (fMwpcCalDataCA)
+    {
         fMwpcCalDataCA->Clear();
+    }
 }
 
 // -----   Private method AddCalData  --------------------------------------------
 R3BMwpcCalData* R3BMwpc2Mapped2Cal::AddCalData(Int_t plane, Int_t pad, Float_t charge)
 {
     // It fills the R3BMwpcCalData
-    TClonesArray& clref = *fMwpcCalDataCA;
-    Int_t size = clref.GetEntriesFast();
-    return new (clref[size]) R3BMwpcCalData(plane, pad, charge);
+    auto& clref = *fMwpcCalDataCA;
+    return new (clref[clref.GetEntriesFast()]) R3BMwpcCalData(plane, pad, charge);
 }
 
 ClassImp(R3BMwpc2Mapped2Cal)

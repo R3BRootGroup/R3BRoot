@@ -18,14 +18,19 @@
 
 #pragma once
 
-#include "R3BMwpcCalData.h"
 #include <FairTask.h>
+
+#include <Rtypes.h>
 #include <TArrayF.h>
+#include <TClonesArray.h>
+
+#include <memory>
 #include <string>
 
-class TClonesArray;
 class R3BMwpc0CalPar;
+class R3BMwpcCalData;
 
+// Subtraction of the pedestals
 class R3BMwpc0Mapped2Cal : public FairTask
 {
   public:
@@ -36,10 +41,10 @@ class R3BMwpc0Mapped2Cal : public FairTask
     explicit R3BMwpc0Mapped2Cal(const std::string& name, int iVerbose = 1);
 
     // Destructor
-    virtual ~R3BMwpc0Mapped2Cal();
+    ~R3BMwpc0Mapped2Cal() override;
 
     // Method Exec
-    void Exec(Option_t* /*opt*/) override;
+    void Exec(Option_t* /*option*/) override;
 
     // Virtual method Reset
     virtual void Reset();
@@ -57,21 +62,20 @@ class R3BMwpc0Mapped2Cal : public FairTask
   private:
     void SetParameter();
 
-    Int_t NumPadX = 64;
-    Int_t NumPadY = 64;
-    Int_t NumParams = 2;
-    TArrayF* CalParams;
-
-    bool fOnline = false; // Don't store data for online
-
-    R3BMwpc0CalPar* fCal_Par = nullptr;        // Parameter container
-    TClonesArray* fMwpcMappedDataCA = nullptr; // Array with Mapped input data
-    TClonesArray* fMwpcCalDataCA = nullptr;    // Array with Cal output data
-
     // Private method AddCalData
     R3BMwpcCalData* AddCalData(Int_t plane, Int_t pad, Float_t charge);
 
+    Int_t fNumPadX = 0;
+    Int_t fNumPadY = 0;
+    Int_t fNumParams = 0;
+    bool fOnline = false; // Don't store data for online
+
+    const TArrayF* fCalParams = nullptr;          //! Pedestals, owned by the parameter container
+    R3BMwpc0CalPar* fCal_Par = nullptr;           //! Parameter container
+    TClonesArray* fMwpcMappedDataCA = nullptr;    //! Array with Mapped input data
+    std::unique_ptr<TClonesArray> fMwpcCalDataCA; //! Array with Cal output data
+
   public:
     // Class definition
-    ClassDefOverride(R3BMwpc0Mapped2Cal, 1); // NOLINT
+    ClassDefOverride(R3BMwpc0Mapped2Cal, 2);
 };

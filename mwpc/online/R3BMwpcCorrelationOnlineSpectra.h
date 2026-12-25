@@ -19,20 +19,21 @@
 
 #pragma once
 
-#include "FairTask.h"
-#include "TCanvas.h"
-#include "TH1.h"
-#include "TH2F.h"
-#include "TMath.h"
-#include <array>
-#include <cstdlib>
-#include <fstream>
-#include <iostream>
-#include <sstream>
+#include <FairTask.h>
 
+#include <Rtypes.h>
+#include <TString.h>
+
+#include <vector>
+
+class TCanvas;
 class TClonesArray;
-class R3BEventHeader;
+class TH1;
+class TH2F;
 
+/**
+ * This task reads the data of two MWPCs and plots online histograms with their correlations
+ */
 class R3BMwpcCorrelationOnlineSpectra : public FairTask
 {
   public:
@@ -50,16 +51,16 @@ class R3BMwpcCorrelationOnlineSpectra : public FairTask
      * @param namedet1 a name of the detector 1.
      * @param namedet2 a name of the detector 2.
      */
-    R3BMwpcCorrelationOnlineSpectra(const TString& name,
-                                    Int_t iVerbose = 1,
-                                    const TString& namedet1 = "Mwpc1",
-                                    const TString& namedet2 = "Mwpc2");
+    explicit R3BMwpcCorrelationOnlineSpectra(const TString& name,
+                                             Int_t iVerbose = 1,
+                                             const TString& namedet1 = "Mwpc1",
+                                             const TString& namedet2 = "Mwpc2");
 
     /**
      * Destructor.
      * Frees the memory used by the object.
      */
-    virtual ~R3BMwpcCorrelationOnlineSpectra() = default;
+    ~R3BMwpcCorrelationOnlineSpectra() override = default;
 
     /**
      * Method for task initialization.
@@ -95,24 +96,29 @@ class R3BMwpcCorrelationOnlineSpectra : public FairTask
     virtual void Reset_Histo();
 
   private:
-    TClonesArray* fCalItemsMwpc1 = nullptr; /**< Array with cal items. */
-    TClonesArray* fHitItemsMwpc1 = nullptr; /**< Array with hit items. */
-    TClonesArray* fCalItemsMwpc2 = nullptr; /**< Array with cal items. */
-    TClonesArray* fHitItemsMwpc2 = nullptr; /**< Array with hit items. */
+    void CreateHistos();
+
+    TClonesArray* fCalItemsMwpc1 = nullptr; //! Array with cal items
+    TClonesArray* fHitItemsMwpc1 = nullptr; //! Array with hit items
+    TClonesArray* fCalItemsMwpc2 = nullptr; //! Array with cal items
+    TClonesArray* fHitItemsMwpc2 = nullptr; //! Array with hit items
 
     // check for trigger should be done globally (somewhere else)
-    int fNEvents = 0;
-    TString fNameDet1, fNameDet2;
+    Int_t fNEvents = 0;
+    TString fNameDet1;
+    TString fNameDet2;
 
-    // Canvas
-    TCanvas *cMWPCCal2D, *cMWPCHit2D;
+    // Canvases and histograms are owned by ROOT
+    TCanvas* cMWPCCal2D = nullptr; //!
+    TCanvas* cMWPCHit2D = nullptr; //!
+    std::vector<TH1*> fHistos;     //! All the histograms
 
     // Histograms for cal and hit data
-    TH2F* fh2_mwpc_calx;
-    TH2F* fh2_mwpc_caly;
-    TH2F* fh2_mwpc_hitx;
-    TH2F* fh2_mwpc_hity;
+    TH2F* fh2_mwpc_calx = nullptr; //!
+    TH2F* fh2_mwpc_caly = nullptr; //!
+    TH2F* fh2_mwpc_hitx = nullptr; //!
+    TH2F* fh2_mwpc_hity = nullptr; //!
 
   public:
-    ClassDefOverride(R3BMwpcCorrelationOnlineSpectra, 1)
+    ClassDefOverride(R3BMwpcCorrelationOnlineSpectra, 2);
 };

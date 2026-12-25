@@ -11,36 +11,24 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-// -------------------------------------------------------------
-// -----		 R3BMwpc2CalPar        	     -----
-// -----    Created 10/10/19 by J.L. Rodriguez-Sanchez     -----
-// -------------------------------------------------------------
+// --------------------------------------------------------------------
+// -----                     R3BMwpc2CalPar                       -----
+// -----         Created 7/10/2019 by G. García Jiménez           -----
+// --------------------------------------------------------------------
 
 #include "R3BMwpc2CalPar.h"
-#include "FairLogger.h"
-#include "FairParamList.h"
-
-#include "TMath.h"
-#include "TString.h"
-
-#include <iostream>
+#include "R3BLogger.h"
+#include "R3BMwpcPedestals.h"
 
 // ---- Standard Constructor ---------------------------------------------------
 R3BMwpc2CalPar::R3BMwpc2CalPar(const char* name, const char* title, const char* context)
     : FairParGenericSet(name, title, context)
-    , fNumPadsX(128)
-    , fNumPadsY(40)
-    , fNumParamsFit(1)
 {
     fPadCalParams = new TArrayF((fNumPadsX + fNumPadsY) * fNumParamsFit);
 }
 
 // ----  Destructor ------------------------------------------------------------
-R3BMwpc2CalPar::~R3BMwpc2CalPar()
-{
-    clear();
-    delete fPadCalParams;
-}
+R3BMwpc2CalPar::~R3BMwpc2CalPar() { delete fPadCalParams; }
 
 // ----  Method clear ----------------------------------------------------------
 void R3BMwpc2CalPar::clear()
@@ -52,84 +40,22 @@ void R3BMwpc2CalPar::clear()
 // ----  Method putParams ------------------------------------------------------
 void R3BMwpc2CalPar::putParams(FairParamList* list)
 {
-
-    LOG(info) << "R3BMwpc2CalPar::putParams() called";
-    if (!list)
-    {
-        return;
-    }
-
-    Int_t array_size = (fNumPadsX + fNumPadsY) * fNumParamsFit;
-    LOG(info) << "Array Size: " << array_size;
-
-    fPadCalParams->Set(array_size);
-
-    list->add("mwpc2CalPar", *fPadCalParams);
-    list->add("mwpc2PadXNumberPar", fNumPadsX);
-    list->add("mwpc2PadYNumberPar", fNumPadsY);
-    list->add("mwpc2ParamsFitPar", fNumParamsFit);
+    R3BLOG(info, "called");
+    R3B::Mwpc::PutCalParams(list, "mwpc2", *fPadCalParams, fNumPadsX, fNumPadsY, fNumParamsFit);
 }
 
 // ----  Method getParams ------------------------------------------------------
 Bool_t R3BMwpc2CalPar::getParams(FairParamList* list)
 {
-    LOG(info) << "R3BMwpc2CalPar::getParams() called";
-    if (!list)
-    {
-        return kFALSE;
-    }
-
-    if (!list->fill("mwpc2PadXNumberPar", &fNumPadsX))
-    {
-        return kFALSE;
-    }
-    if (!list->fill("mwpc2PadYNumberPar", &fNumPadsY))
-    {
-        return kFALSE;
-    }
-    if (!list->fill("mwpc2ParamsFitPar", &fNumParamsFit))
-    {
-        return kFALSE;
-    }
-
-    Int_t array_size = (fNumPadsX + fNumPadsY) * fNumParamsFit;
-    LOG(info) << "Array Size: " << array_size;
-    fPadCalParams->Set(array_size);
-
-    if (!(list->fill("mwpc2CalPar", fPadCalParams)))
-    {
-        LOG(info) << "---Could not initialize mwpc2CalPar";
-        return kFALSE;
-    }
-
-    return kTRUE;
+    R3BLOG(info, "called");
+    return R3B::Mwpc::GetCalParams(list, "mwpc2", *fPadCalParams, fNumPadsX, fNumPadsY, fNumParamsFit);
 }
 
 // ----  Method printParams ----------------------------------------------------
 void R3BMwpc2CalPar::printParams()
 {
-    LOG(info) << "R3BMwpc2CalPar: SOFIA MWPC2 Calibration Parameters: ";
-    Int_t array_size = (fNumPadsX + fNumPadsY) * fNumParamsFit;
-
-    for (Int_t i = 0; i < (fNumPadsX + fNumPadsY); i++)
-    {
-        if (i < fNumPadsX / 2)
-        {
-            LOG(info) << "MWPC2 Plane X down, Pad Number: " << i + 1;
-        }
-        else if (i < fNumPadsX)
-        {
-            LOG(info) << "MWPC2 Plane X up, Pad Number: " << i + 1 - fNumPadsX / 2;
-        }
-        else
-        {
-            LOG(info) << "MWPC2 Plane Y, Pad Number: " << i + 1 - fNumPadsX;
-        }
-        for (Int_t j = 0; j < fNumParamsFit; j++)
-        {
-            LOG(info) << "FitParam(" << j << ") = " << fPadCalParams->GetAt(i * fNumParamsFit + j);
-        }
-    }
+    R3BLOG(info, "MWPC2 Calibration Parameters");
+    R3B::Mwpc::PrintCalParams(*fPadCalParams, fNumPadsX, fNumPadsY, fNumParamsFit, true);
 }
 
-ClassImp(R3BMwpc2CalPar);
+ClassImp(R3BMwpc2CalPar)

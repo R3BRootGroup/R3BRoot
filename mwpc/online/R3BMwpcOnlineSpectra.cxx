@@ -27,31 +27,82 @@
 #include "R3BMwpcCalData.h"
 #include "R3BMwpcHitData.h"
 #include "R3BMwpcMappedData.h"
+#include "R3BMwpcOnlineUtils.h"
 #include "R3BShared.h"
 
 #include <FairLogger.h>
 #include <FairRootManager.h>
-#include <FairRunAna.h>
 #include <FairRunOnline.h>
-#include <FairRuntimeDb.h>
 
 #include <TCanvas.h>
 #include <TClonesArray.h>
 #include <TFolder.h>
 #include <TH1F.h>
+#include <TH1I.h>
 #include <TH2F.h>
+#include <TH2I.h>
 #include <THttpServer.h>
-#include <TLegend.h>
-#include <TLegendEntry.h>
-#include <TMath.h>
 #include <TRandom.h>
-#include <TVector3.h>
-#include <fstream>
-#include <iostream>
-#include <sstream>
-#include <stdlib.h>
 
-using namespace std;
+using namespace R3B::Mwpc;
+
+namespace
+{
+    struct Binning
+    {
+        int bins;
+        double min;
+        double max;
+    };
+
+    // Binning of the histograms that depend on the detector
+    struct Layout
+    {
+        std::vector<int> planes;
+        Binning mapPadsX; // number of pads per event
+        Binning mapPadsY;
+        Binning mapX; // pads at MAPPED level
+        Binning mapY;
+        Binning calX; // pads at CAL level
+        Binning calY;
+        Binning cal2DX;
+        Binning hitX; // positions in mm
+        Binning hitY;
+    };
+
+    Layout GetLayout(const TString& det)
+    {
+        constexpr Binning pads64{ 64, 0.5, 64.5 };
+        constexpr Binning pads40{ 40, 0.5, 40.5 };
+        constexpr Binning map64{ 67, -1.5, 65.5 };
+        constexpr Binning map40{ 43, -1.5, 41.5 };
+        constexpr Binning hit200{ 400, -100., 100. };
+
+        if (det == "Mwpc0")
+        {
+            return { { PlaneX, PlaneY }, map64, map64, map64, map64, pads64, pads64, pads64, hit200, hit200 };
+        }
+        if (det == "Mwpc1" || det == "Mwpc2")
+        {
+            return { { PlaneX, PlaneXup, PlaneY }, map64, map40, map64, map40, pads64, pads40, pads64, hit200, hit200 };
+        }
+        return { { PlaneX, PlaneY },    { 243, -1.5, 241.5 }, { 403, -1.5, 401.5 }, { 402, -1.5, 400.5 },
+                 { 152, -1.5, 150.5 },  { 400, 0.5, 400.5 },  { 120, 0.5, 120.5 },  { 288, 0.5, 288.5 },
+                 { 1800, -450., 450. }, { 1200, -300., 300. } };
+    }
+
+    template <typename Hist>
+    Hist* CreateHist(const TString& name, const TString& title, const Binning& x)
+    {
+        return R3B::root_owned<Hist>(name, title, x.bins, x.min, x.max);
+    }
+
+    template <typename Hist>
+    Hist* CreateHist(const TString& name, const TString& title, const Binning& x, const Binning& y)
+    {
+        return R3B::root_owned<Hist>(name, title, x.bins, x.min, x.max, y.bins, y.min, y.max);
+    }
+} // namespace
 
 R3BMwpcOnlineSpectra::R3BMwpcOnlineSpectra()
     : R3BMwpcOnlineSpectra("R3BMwpcOnlineSpectra", 1, "Mwpc0")
@@ -68,521 +119,320 @@ InitStatus R3BMwpcOnlineSpectra::Init()
 {
     R3BLOG(info, "for " << fNameDet);
 
-    // try to get a handle on the EventHeader. EventHeader may not be
-    // present though and hence may be null. Take care when using.
+    auto* mgr = FairRootManager::Instance();
+    if (!mgr)
+    {
+        R3BLOG(fatal, "FairRootManager not found");
+        return kFATAL;
+    }
 
-    FairRootManager* mgr = FairRootManager::Instance();
-    if (NULL == mgr)
-        LOG(fatal) << "R3B" + fNameDet + "OnlineSpectra::Init FairRootManager not found";
-
-    FairRunOnline* run = FairRunOnline::Instance();
+    auto* run = FairRunOnline::Instance();
+    if (!run || !run->GetHttpServer())
+    {
+        R3BLOG(fatal, "FairRunOnline or its http server not found");
+        return kFATAL;
+    }
     run->GetHttpServer()->Register("", this);
 
-    header = dynamic_cast<R3BEventHeader*>(mgr->GetObject("EventHeader."));
-    R3BLOG_IF(warn, header == nullptr, "EventHeader. not found");
-    R3BLOG_IF(info, header, "EventHeader. found");
+    // try to get a handle on the EventHeader. EventHeader may not be
+    // present though and hence may be null. Take care when using.
+    fHeader = dynamic_cast<R3BEventHeader*>(mgr->GetObject("EventHeader."));
+    R3BLOG_IF(warn, !fHeader, "EventHeader. not found");
+    R3BLOG_IF(info, fHeader, "EventHeader. found");
 
     // get access to mapped data of mwpcs
     fMapItemsMwpc = dynamic_cast<TClonesArray*>(mgr->GetObject(fNameDet + "MappedData"));
-    R3BLOG_IF(fatal, fMapItemsMwpc == nullptr, fNameDet + "MappedData not found");
+    R3BLOG_IF(fatal, !fMapItemsMwpc, fNameDet + "MappedData not found");
 
     // get access to cal data of mwpcs
     fCalItemsMwpc = dynamic_cast<TClonesArray*>(mgr->GetObject(fNameDet + "CalData"));
-    R3BLOG_IF(fatal, fCalItemsMwpc == nullptr, fNameDet + "CalData not found");
+    R3BLOG_IF(fatal, !fCalItemsMwpc, fNameDet + "CalData not found");
 
     // get access to hit data of mwpcs
     fHitItemsMwpc = dynamic_cast<TClonesArray*>(mgr->GetObject(fNameDet + "HitData"));
-    R3BLOG_IF(warn, fHitItemsMwpc == nullptr, fNameDet + "HitData not found");
+    R3BLOG_IF(warn, !fHitItemsMwpc, fNameDet + "HitData not found");
 
     // Create histograms for detectors
-    TString Name1;
-    TString Name2;
-
-    // MWPC: Mapped data
-    cMwpc_nPads = new TCanvas(fNameDet + "_nPads", fNameDet + "_nPads", 10, 10, 800, 700);
-    cMwpcMap = new TCanvas(fNameDet + "_Q", fNameDet + "_Q", 10, 10, 800, 700);
-
-    if (fNameDet == "Mwpc0")
-    {
-        cMwpc_nPads->Divide(2, 1);
-        cMwpcMap->Divide(2, 1);
-
-        Name1 = fNameDet + "_Plane1_nPadsPerEvent";
-        fh1_mwpc_map_nPads[0] = R3B::root_owned<TH1I>(Name1, Name1, 67, -1.5, 65.5);
-        fh1_mwpc_map_nPads[0]->SetFillColor(kBlue + 3);
-        cMwpc_nPads->cd(1);
-        fh1_mwpc_map_nPads[0]->Draw();
-
-        Name1 = fNameDet + "_Plane3_nPadsPerEvent";
-        fh1_mwpc_map_nPads[2] = R3B::root_owned<TH1I>(Name1, Name1, 67, -1.5, 65.5);
-        fh1_mwpc_map_nPads[2]->SetFillColor(kRed + 3);
-        cMwpc_nPads->cd(2);
-        fh1_mwpc_map_nPads[2]->Draw();
-
-        Name1 = fNameDet + "_Plane1Q";
-        fh2_mwpc_map_q[0] = R3B::root_owned<TH2I>(Name1, Name1, 67, -1.5, 65.5, 1000, 0, 5000);
-        fh2_mwpc_map_q[0]->GetXaxis()->SetTitle("X Pad number");
-        fh2_mwpc_map_q[0]->GetYaxis()->SetTitle("Charge [channels]");
-        cMwpcMap->cd(1);
-        fh2_mwpc_map_q[0]->Draw("col");
-
-        Name1 = fNameDet + "_Plane3Q";
-        fh2_mwpc_map_q[2] = R3B::root_owned<TH2I>(Name1, Name1, 67, -1.5, 65.5, 1000, 0, 5000);
-        fh2_mwpc_map_q[2]->SetFillColor(kRed + 3);
-        fh2_mwpc_map_q[2]->GetXaxis()->SetTitle("Y Pad number");
-        fh2_mwpc_map_q[2]->GetYaxis()->SetTitle("Charge [channels]");
-        cMwpcMap->cd(2);
-        fh2_mwpc_map_q[2]->Draw("col");
-    }
-    else if (fNameDet == "Mwpc1" || fNameDet == "Mwpc2")
-    {
-        cMwpc_nPads->Divide(3, 1);
-        cMwpcMap->Divide(3, 1);
-
-        Name1 = fNameDet + "_Plane1_nPadsPerEvent";
-        fh1_mwpc_map_nPads[0] = R3B::root_owned<TH1I>(Name1, Name1, 67, -1.5, 65.5);
-        fh1_mwpc_map_nPads[0]->SetFillColor(kBlue + 3);
-        cMwpc_nPads->cd(1);
-        fh1_mwpc_map_nPads[0]->Draw();
-
-        Name1 = fNameDet + "_Plane2_nPadsPerEvent";
-        fh1_mwpc_map_nPads[1] = R3B::root_owned<TH1I>(Name1, Name1, 67, -1.5, 65.5);
-        fh1_mwpc_map_nPads[1]->SetFillColor(kBlue - 3);
-        cMwpc_nPads->cd(2);
-        fh1_mwpc_map_nPads[1]->Draw();
-
-        Name1 = fNameDet + "_Plane3_nPadsPerEvent";
-        fh1_mwpc_map_nPads[2] = R3B::root_owned<TH1I>(Name1, Name1, 43, -1.5, 41.5);
-        fh1_mwpc_map_nPads[2]->SetFillColor(kRed + 3);
-        cMwpc_nPads->cd(3);
-        fh1_mwpc_map_nPads[2]->Draw();
-
-        Name1 = fNameDet + "_Plane1Q";
-        fh2_mwpc_map_q[0] = R3B::root_owned<TH2I>(Name1, Name1, 67, -1.5, 65.5, 1000, 0, 5000);
-        fh2_mwpc_map_q[0]->GetXaxis()->SetTitle("X Pad number");
-        fh2_mwpc_map_q[0]->GetYaxis()->SetTitle("Charge [channels]");
-        cMwpcMap->cd(1);
-        fh2_mwpc_map_q[0]->Draw("col");
-
-        Name1 = fNameDet + "_Plane2Q";
-        fh2_mwpc_map_q[1] = R3B::root_owned<TH2I>(Name1, Name1, 67, -1.5, 65.5, 1000, 0, 5000);
-        fh2_mwpc_map_q[1]->GetXaxis()->SetTitle("X Pad number");
-        fh2_mwpc_map_q[1]->GetYaxis()->SetTitle("Charge [channels]");
-        cMwpcMap->cd(2);
-        fh2_mwpc_map_q[1]->Draw("col");
-
-        Name1 = fNameDet + "_Plane3Q";
-        fh2_mwpc_map_q[2] = R3B::root_owned<TH2I>(Name1, Name1, 43, -1.5, 41.5, 1000, 0, 5000);
-        fh2_mwpc_map_q[2]->GetXaxis()->SetTitle("Y Pad number");
-        fh2_mwpc_map_q[2]->GetYaxis()->SetTitle("Charge [channels]");
-        cMwpcMap->cd(3);
-        fh2_mwpc_map_q[2]->Draw("col");
-    }
-    else
-    {
-        cMwpc_nPads->Divide(2, 1);
-        cMwpcMap->Divide(2, 1);
-
-        Name1 = fNameDet + "_Plane1_nPadsPerEvent";
-        fh1_mwpc_map_nPads[0] = R3B::root_owned<TH1I>(Name1, Name1, 243, -1.5, 241.5);
-        fh1_mwpc_map_nPads[0]->SetFillColor(kBlue + 3);
-        cMwpc_nPads->cd(1);
-        fh1_mwpc_map_nPads[0]->Draw();
-
-        Name1 = fNameDet + "_Plane3_nPadsPerEvent";
-        fh1_mwpc_map_nPads[2] = R3B::root_owned<TH1I>(Name1, Name1, 403, -1.5, 401.5);
-        fh1_mwpc_map_nPads[2]->SetFillColor(kRed + 3);
-        cMwpc_nPads->cd(2);
-        fh1_mwpc_map_nPads[2]->Draw();
-
-        Name1 = fNameDet + "_Plane1Q";
-        fh2_mwpc_map_q[0] = R3B::root_owned<TH2I>(Name1, Name1, 402, -1.5, 400.5, 1000, 0, 5000);
-        fh2_mwpc_map_q[0]->GetXaxis()->SetTitle("X Pad number");
-        fh2_mwpc_map_q[0]->GetYaxis()->SetTitle("Charge [channels]");
-        cMwpcMap->cd(1);
-        fh2_mwpc_map_q[0]->Draw("col");
-
-        Name1 = fNameDet + "_Plane3Q";
-        fh2_mwpc_map_q[2] = R3B::root_owned<TH2I>(Name2, Name1, 152, -1.5, 150.5, 1000, 0, 5000);
-        fh2_mwpc_map_q[2]->GetXaxis()->SetTitle("Y Pad number");
-        fh2_mwpc_map_q[2]->GetYaxis()->SetTitle("Charge [channels]");
-        cMwpcMap->cd(2);
-        fh2_mwpc_map_q[2]->Draw("col");
-    }
-
-    // MWPC: Cal data
-    cMWPCCal = new TCanvas(fNameDet + "_cal", fNameDet + " cal info", 10, 10, 800, 700);
-    cMWPCCal->Divide(2, 1);
-    Name1 = "fh1_" + fNameDet + "_posx_cal";
-    Name2 = fNameDet + ": Position X";
-    if (fNameDet != "Mwpc3")
-        fh1_mwpc_cal[0] = R3B::root_owned<TH1F>(Name1, Name2, 64, 0.5, 64.5);
-    else
-        fh1_mwpc_cal[0] = R3B::root_owned<TH1F>(Name1, Name2, 400, 0.5, 400.5);
-    fh1_mwpc_cal[0]->GetXaxis()->SetTitle("Position X [pads]");
-    fh1_mwpc_cal[0]->GetYaxis()->SetTitle("Counts");
-    fh1_mwpc_cal[0]->GetYaxis()->SetTitleOffset(1.15);
-    fh1_mwpc_cal[0]->GetXaxis()->CenterTitle(true);
-    fh1_mwpc_cal[0]->GetYaxis()->CenterTitle(true);
-    fh1_mwpc_cal[0]->GetXaxis()->SetLabelSize(0.045);
-    fh1_mwpc_cal[0]->GetXaxis()->SetTitleSize(0.045);
-    fh1_mwpc_cal[0]->GetYaxis()->SetLabelSize(0.045);
-    fh1_mwpc_cal[0]->GetYaxis()->SetTitleSize(0.045);
-    fh1_mwpc_cal[0]->SetFillColor(8);
-    fh1_mwpc_cal[0]->SetLineColor(1);
-    cMWPCCal->cd(1);
-    fh1_mwpc_cal[0]->Draw("");
-
-    Name1 = "fh1_" + fNameDet + "_posy_cal";
-    Name2 = fNameDet + ": Position Y";
-
-    if (fNameDet == "Mwpc0")
-        fh1_mwpc_cal[1] = R3B::root_owned<TH1F>(Name1, Name2, 64, 0.5, 64.5);
-    else if (fNameDet == "Mwpc1" || fNameDet == "Mwpc2")
-        fh1_mwpc_cal[1] = R3B::root_owned<TH1F>(Name1, Name2, 40, 0.5, 40.5);
-    else
-        fh1_mwpc_cal[1] = R3B::root_owned<TH1F>(Name1, Name2, 120, 0.5, 120.5);
-    fh1_mwpc_cal[1]->GetXaxis()->SetTitle("Position Y [pads]");
-    fh1_mwpc_cal[1]->GetYaxis()->SetTitle("Counts");
-    fh1_mwpc_cal[1]->GetYaxis()->SetTitleOffset(1.15);
-    fh1_mwpc_cal[1]->GetXaxis()->CenterTitle(true);
-    fh1_mwpc_cal[1]->GetYaxis()->CenterTitle(true);
-    fh1_mwpc_cal[1]->GetXaxis()->SetLabelSize(0.045);
-    fh1_mwpc_cal[1]->GetXaxis()->SetTitleSize(0.045);
-    fh1_mwpc_cal[1]->GetYaxis()->SetLabelSize(0.045);
-    fh1_mwpc_cal[1]->GetYaxis()->SetTitleSize(0.045);
-    fh1_mwpc_cal[1]->SetFillColor(8);
-    fh1_mwpc_cal[1]->SetLineColor(1);
-    cMWPCCal->cd(2);
-    fh1_mwpc_cal[1]->Draw("");
-
-    cMWPCCal2D = new TCanvas(fNameDet + "_cal2D", fNameDet + " cal 2D info", 10, 10, 800, 700);
-
-    Name1 = "fh2_" + fNameDet + "_posXy_cal";
-    Name2 = fNameDet + ": Position X vs Y";
-    if (fNameDet == "Mwpc0")
-        fh2_mwpc_cal = R3B::root_owned<TH2F>(Name1, Name2, 64, 0.5, 64.5, 64, 0.5, 64.5);
-    else if (fNameDet == "Mwpc1" || fNameDet == "Mwpc2")
-        fh2_mwpc_cal = R3B::root_owned<TH2F>(Name1, Name2, 64, 0.5, 64.5, 40, 0.5, 40.5);
-    else
-        fh2_mwpc_cal = R3B::root_owned<TH2F>(Name1, Name2, 288, 0.5, 288.5, 120, 0.5, 120.5);
-    fh2_mwpc_cal->GetXaxis()->SetTitle("Position X [pads]");
-    fh2_mwpc_cal->GetYaxis()->SetTitle("Position Y [pads]");
-    fh2_mwpc_cal->GetYaxis()->SetTitleOffset(1.1);
-    fh2_mwpc_cal->GetXaxis()->CenterTitle(true);
-    fh2_mwpc_cal->GetYaxis()->CenterTitle(true);
-    fh2_mwpc_cal->GetXaxis()->SetLabelSize(0.045);
-    fh2_mwpc_cal->GetXaxis()->SetTitleSize(0.045);
-    fh2_mwpc_cal->GetYaxis()->SetLabelSize(0.045);
-    fh2_mwpc_cal->GetYaxis()->SetTitleSize(0.045);
-    fh2_mwpc_cal->Draw("col");
-
-    TCanvas* cx = new TCanvas(fNameDet + "_XQ", "", 10, 10, 800, 700);
-    Name1 = "fh2_" + fNameDet + "_XQ";
-    Name2 = fNameDet + ": Pad vs XQ";
-
-    if (fNameDet == "Mwpc0" || fNameDet == "Mwpc1" || fNameDet == "Mwpc2")
-        fh2_mwpc_xq = R3B::root_owned<TH2F>(Name1, Name2, 64, 0.5, 64.5, 4200, 0, 4200);
-    else
-        fh2_mwpc_xq = R3B::root_owned<TH2F>(Name1, Name2, 400, 0.5, 400.5, 4200, 0, 4200);
-
-    fh2_mwpc_xq->GetXaxis()->SetTitle("Pad number");
-    fh2_mwpc_xq->GetYaxis()->SetTitle("Charge [channels]");
-    fh2_mwpc_xq->GetYaxis()->SetTitleOffset(1.1);
-    fh2_mwpc_xq->GetXaxis()->CenterTitle(true);
-    fh2_mwpc_xq->GetYaxis()->CenterTitle(true);
-    fh2_mwpc_xq->GetXaxis()->SetLabelSize(0.045);
-    fh2_mwpc_xq->GetXaxis()->SetTitleSize(0.045);
-    fh2_mwpc_xq->GetYaxis()->SetLabelSize(0.045);
-    fh2_mwpc_xq->GetYaxis()->SetTitleSize(0.045);
-    fh2_mwpc_xq->Draw("col");
-
-    TCanvas* cy = new TCanvas(fNameDet + "_YQ", "", 10, 10, 800, 700);
-    Name1 = "fh2_" + fNameDet + "_YQ";
-    Name2 = fNameDet + ": Pad vs YQ";
-    if (fNameDet == "Mwpc0")
-        fh2_mwpc_yq = R3B::root_owned<TH2F>(Name1, Name2, 64, 0.5, 64.5, 4200, 0, 4200);
-    else if (fNameDet == "Mwpc1" || fNameDet == "Mwpc2")
-        fh2_mwpc_yq = R3B::root_owned<TH2F>(Name1, Name2, 40, 0.5, 40.5, 4200, 0, 4200);
-    else
-        fh2_mwpc_yq = R3B::root_owned<TH2F>(Name1, Name2, 120, 0.5, 120.5, 4200, 0, 4200);
-
-    fh2_mwpc_yq->GetXaxis()->SetTitle("Pad number");
-    fh2_mwpc_yq->GetYaxis()->SetTitle("Charge [channels]");
-    fh2_mwpc_yq->GetYaxis()->SetTitleOffset(1.1);
-    fh2_mwpc_yq->GetXaxis()->CenterTitle(true);
-    fh2_mwpc_yq->GetYaxis()->CenterTitle(true);
-    fh2_mwpc_yq->GetXaxis()->SetLabelSize(0.045);
-    fh2_mwpc_yq->GetXaxis()->SetTitleSize(0.045);
-    fh2_mwpc_yq->GetYaxis()->SetLabelSize(0.045);
-    fh2_mwpc_yq->GetYaxis()->SetTitleSize(0.045);
-    fh2_mwpc_yq->Draw("col");
-
-    // Hit data
-    chitx = new TCanvas(fNameDet + "_Xpos", "", 10, 10, 800, 700);
-    Name1 = "fh1_" + fNameDet + "_Xpos";
-    Name2 = fNameDet + ": X (mm)";
-    if (fNameDet == "Mwpc3")
-        fh1_Xpos = R3B::root_owned<TH1F>(Name1, Name2, 1800, -450, 450);
-    else
-        fh1_Xpos = R3B::root_owned<TH1F>(Name1, Name2, 400, -100, 100);
-    fh1_Xpos->GetXaxis()->SetTitle("(Wixhausen)<---  X (mm)  ---> (Messel)");
-    fh1_Xpos->GetYaxis()->SetTitle("counts per bin");
-    fh1_Xpos->GetYaxis()->SetTitleOffset(1.1);
-    fh1_Xpos->GetXaxis()->CenterTitle(true);
-    fh1_Xpos->GetYaxis()->CenterTitle(true);
-    fh1_Xpos->GetXaxis()->SetLabelSize(0.045);
-    fh1_Xpos->GetXaxis()->SetTitleSize(0.045);
-    fh1_Xpos->GetYaxis()->SetLabelSize(0.045);
-    fh1_Xpos->GetYaxis()->SetTitleSize(0.045);
-    fh1_Xpos->SetFillColor(8);
-    fh1_Xpos->SetLineColor(1);
-    fh1_Xpos->Draw("col");
-
-    // Hit data
-    chity = new TCanvas(fNameDet + "_Ypos", "", 10, 10, 800, 700);
-    Name1 = "fh1_" + fNameDet + "_Ypos";
-    Name2 = fNameDet + ": Y (mm)";
-    if (fNameDet == "Mwpc3")
-        fh1_Ypos = R3B::root_owned<TH1F>(Name1, Name2, 1200, -300, 300);
-    else
-        fh1_Ypos = R3B::root_owned<TH1F>(Name1, Name2, 400, -100, 100);
-    fh1_Ypos->GetXaxis()->SetTitle("Y (mm)");
-    fh1_Ypos->GetYaxis()->SetTitle("counts per bin");
-    fh1_Ypos->GetYaxis()->SetTitleOffset(1.1);
-    fh1_Ypos->GetXaxis()->CenterTitle(true);
-    fh1_Ypos->GetYaxis()->CenterTitle(true);
-    fh1_Ypos->GetXaxis()->SetLabelSize(0.045);
-    fh1_Ypos->GetXaxis()->SetTitleSize(0.045);
-    fh1_Ypos->GetYaxis()->SetLabelSize(0.045);
-    fh1_Ypos->GetYaxis()->SetTitleSize(0.045);
-    fh1_Ypos->SetFillColor(8);
-    fh1_Ypos->SetLineColor(1);
-    fh1_Ypos->Draw("col");
-
-    // Hit data
-    chitxy = new TCanvas(fNameDet + "_XYpos", "", 10, 10, 800, 700);
-    Name1 = "fh2_" + fNameDet + "_XYpos";
-    Name2 = fNameDet + ": Y vs X (mm)";
-    if (fNameDet == "Mwpc3")
-        fh2_XYpos = R3B::root_owned<TH2F>(Name1, Name2, 1800, -450, 450, 1200, -300, 300);
-    else
-        fh2_XYpos = R3B::root_owned<TH2F>(Name1, Name2, 400, -100, 100, 400, -100, 100);
-    fh2_XYpos->GetXaxis()->SetTitle("(Wixhausen)<---  X (mm)  ---> (Messel)");
-    fh2_XYpos->GetYaxis()->SetTitle("Y (mm)");
-    fh2_XYpos->GetYaxis()->SetTitleOffset(1.1);
-    fh2_XYpos->GetXaxis()->CenterTitle(true);
-    fh2_XYpos->GetYaxis()->CenterTitle(true);
-    fh2_XYpos->GetXaxis()->SetLabelSize(0.045);
-    fh2_XYpos->GetXaxis()->SetTitleSize(0.045);
-    fh2_XYpos->GetYaxis()->SetLabelSize(0.045);
-    fh2_XYpos->GetYaxis()->SetTitleSize(0.045);
-    fh2_XYpos->Draw("col");
+    CreateMappedHistos();
+    CreateCalHistos();
+    CreateHitHistos();
 
     // MAIN FOLDER-MWPC
-    TFolder* mainfolMW = new TFolder(fNameDet, fNameDet + " info");
-    mainfolMW->Add(cMwpc_nPads);
-    mainfolMW->Add(cMwpcMap);
-    mainfolMW->Add(cMWPCCal);
-    mainfolMW->Add(cMWPCCal2D);
-    mainfolMW->Add(cx);
-    mainfolMW->Add(cy);
+    auto* mainfolMW = new TFolder(fNameDet, fNameDet + " info"); // NOLINT, owned by FairRunOnline
+    const auto addCanvases = [mainfolMW](const std::vector<TCanvas*>& canvases)
+    {
+        for (auto* canvas : canvases)
+        {
+            mainfolMW->Add(canvas);
+        }
+    };
+    addCanvases(fMapCanvas);
+    addCanvases(fCalCanvas);
     if (fHitItemsMwpc)
     {
-        mainfolMW->Add(chitx);
-        mainfolMW->Add(chity);
-        mainfolMW->Add(chitxy);
+        addCanvases(fHitCanvas);
     }
     run->AddObject(mainfolMW);
 
     // Register command to reset histograms
     run->GetHttpServer()->RegisterCommand("Reset_" + fNameDet + "_HIST",
-                                          Form("/Objects/%s/->Reset_Histo()", GetName()));
+                                          TString::Format("/Objects/%s/->Reset_Histo()", GetName()));
 
     return kSUCCESS;
+}
+
+// -----   Histograms at MAPPED level   -----------------------------------------
+void R3BMwpcOnlineSpectra::CreateMappedHistos()
+{
+    const auto layout = GetLayout(fNameDet);
+    const auto nbPlanes = static_cast<int>(layout.planes.size());
+    auto* cPads = CreateCanvas(fNameDet + "_nPads", fNameDet + "_nPads", nbPlanes, 1);
+    auto* cCharge = CreateCanvas(fNameDet + "_Q", fNameDet + "_Q", nbPlanes, 1);
+    fMapCanvas = { cPads, cCharge };
+
+    const std::array<int, 3> colors{ kBlue + 3, kBlue - 3, kRed + 3 };
+    int pad = 0;
+    for (const auto plane : layout.planes)
+    {
+        ++pad;
+        const bool isY = plane == PlaneY;
+        const auto prefix = fNameDet + TString::Format("_Plane%d", plane);
+
+        auto& hPads = fh1_mwpc_map_nPads.at(plane - 1);
+        hPads = CreateHist<TH1I>(
+            prefix + "_nPadsPerEvent", prefix + "_nPadsPerEvent", isY ? layout.mapPadsY : layout.mapPadsX);
+        hPads->SetFillColor(static_cast<Color_t>(colors.at(plane - 1)));
+        DrawHist(cPads, pad, hPads);
+
+        auto& hCharge = fh2_mwpc_map_q.at(plane - 1);
+        hCharge = CreateHist<TH2I>(prefix + "Q", prefix + "Q", isY ? layout.mapY : layout.mapX, { 1000, 0, 5000 });
+        hCharge->GetXaxis()->SetTitle(isY ? "Y Pad number" : "X Pad number");
+        hCharge->GetYaxis()->SetTitle("Charge [channels]");
+        DrawHist(cCharge, pad, hCharge);
+
+        fHistos.push_back(hPads);
+        fHistos.push_back(hCharge);
+    }
+}
+
+// -----   Histograms at CAL level   --------------------------------------------
+void R3BMwpcOnlineSpectra::CreateCalHistos()
+{
+    const auto layout = GetLayout(fNameDet);
+    constexpr Binning charge{ 4200, 0, 4200 };
+
+    auto* cCal = CreateCanvas(fNameDet + "_cal", fNameDet + " cal info", 2, 1);
+    auto* cCal2D = CreateCanvas(fNameDet + "_cal2D", fNameDet + " cal 2D info");
+    auto* cChargeX = CreateCanvas(fNameDet + "_XQ", "");
+    auto* cChargeY = CreateCanvas(fNameDet + "_YQ", "");
+    fCalCanvas = { cCal, cCal2D, cChargeX, cChargeY };
+
+    fh1_mwpc_calx = CreateHist<TH1F>("fh1_" + fNameDet + "_posx_cal", fNameDet + ": Position X", layout.calX);
+    SetStyle(fh1_mwpc_calx, "Position X [pads]", "Counts", 1.15);
+
+    fh1_mwpc_caly = CreateHist<TH1F>("fh1_" + fNameDet + "_posy_cal", fNameDet + ": Position Y", layout.calY);
+    SetStyle(fh1_mwpc_caly, "Position Y [pads]", "Counts", 1.15);
+
+    for (auto* hist : { fh1_mwpc_calx, fh1_mwpc_caly })
+    {
+        hist->SetFillColor(8);
+        hist->SetLineColor(1);
+    }
+
+    fh2_mwpc_cal =
+        CreateHist<TH2F>("fh2_" + fNameDet + "_posXy_cal", fNameDet + ": Position X vs Y", layout.cal2DX, layout.calY);
+    SetStyle(fh2_mwpc_cal, "Position X [pads]", "Position Y [pads]");
+
+    fh2_mwpc_xq = CreateHist<TH2F>("fh2_" + fNameDet + "_XQ", fNameDet + ": Pad vs XQ", layout.calX, charge);
+    SetStyle(fh2_mwpc_xq, "Pad number", "Charge [channels]");
+
+    fh2_mwpc_yq = CreateHist<TH2F>("fh2_" + fNameDet + "_YQ", fNameDet + ": Pad vs YQ", layout.calY, charge);
+    SetStyle(fh2_mwpc_yq, "Pad number", "Charge [channels]");
+
+    DrawHist(cCal, 1, fh1_mwpc_calx);
+    DrawHist(cCal, 2, fh1_mwpc_caly);
+    DrawHist(cCal2D, 0, fh2_mwpc_cal);
+    DrawHist(cChargeX, 0, fh2_mwpc_xq);
+    DrawHist(cChargeY, 0, fh2_mwpc_yq);
+    fHistos.insert(fHistos.end(), { fh1_mwpc_calx, fh1_mwpc_caly, fh2_mwpc_cal, fh2_mwpc_xq, fh2_mwpc_yq });
+}
+
+// -----   Histograms at HIT level   --------------------------------------------
+void R3BMwpcOnlineSpectra::CreateHitHistos()
+{
+    const auto layout = GetLayout(fNameDet);
+    const TString xTitle = "(Wixhausen)<---  X (mm)  ---> (Messel)";
+
+    auto* cX = CreateCanvas(fNameDet + "_Xpos", "");
+    auto* cY = CreateCanvas(fNameDet + "_Ypos", "");
+    auto* cXY = CreateCanvas(fNameDet + "_XYpos", "");
+    fHitCanvas = { cX, cY, cXY };
+
+    fh1_Xpos = CreateHist<TH1F>("fh1_" + fNameDet + "_Xpos", fNameDet + ": X (mm)", layout.hitX);
+    SetStyle(fh1_Xpos, xTitle, "counts per bin");
+
+    fh1_Ypos = CreateHist<TH1F>("fh1_" + fNameDet + "_Ypos", fNameDet + ": Y (mm)", layout.hitY);
+    SetStyle(fh1_Ypos, "Y (mm)", "counts per bin");
+
+    for (auto* hist : { fh1_Xpos, fh1_Ypos })
+    {
+        hist->SetFillColor(8);
+        hist->SetLineColor(1);
+    }
+
+    fh2_XYpos = CreateHist<TH2F>("fh2_" + fNameDet + "_XYpos", fNameDet + ": Y vs X (mm)", layout.hitX, layout.hitY);
+    SetStyle(fh2_XYpos, xTitle, "Y (mm)");
+
+    DrawHist(cX, 0, fh1_Xpos);
+    DrawHist(cY, 0, fh1_Ypos);
+    DrawHist(cXY, 0, fh2_XYpos);
+    fHistos.insert(fHistos.end(), { fh1_Xpos, fh1_Ypos, fh2_XYpos });
 }
 
 void R3BMwpcOnlineSpectra::Reset_Histo()
 {
     R3BLOG(info, "for " << fNameDet);
-    // Mapped data
-    if (fMapItemsMwpc)
+    for (auto* hist : fHistos)
     {
-        if (fNameDet == "Mwpc1" || fNameDet == "Mwpc2")
-            for (Int_t i = 0; i < 3; i++)
-            {
-                fh1_mwpc_map_nPads[i]->Reset();
-                fh2_mwpc_map_q[i]->Reset();
-            }
-        if (fNameDet == "Mwpc0" || fNameDet == "Mwpc3")
-        {
-            fh1_mwpc_map_nPads[0]->Reset();
-            fh1_mwpc_map_nPads[2]->Reset();
-            fh2_mwpc_map_q[0]->Reset();
-            fh2_mwpc_map_q[2]->Reset();
-        }
+        hist->Reset();
+    }
+}
+
+bool R3BMwpcOnlineSpectra::IsGoodEvent() const
+{
+    if (!fHeader)
+    {
+        return true;
     }
 
-    // Cal data
-    if (fCalItemsMwpc)
+    // Check for requested trigger (Todo: should be done globally / somewhere else)
+    if (fTrigger >= 0 && fHeader->GetTrigger() != fTrigger)
     {
-        for (Int_t i = 0; i < 2; i++)
-            fh1_mwpc_cal[i]->Reset();
-        fh2_mwpc_cal->Reset();
-        fh2_mwpc_xq->Reset();
-        fh2_mwpc_yq->Reset();
+        return false;
     }
-    // Hit data
-    if (fHitItemsMwpc)
+
+    // All the tpat bits of the event have to be in the range [fTpat1, fTpat2]
+    if (fTpat1 >= 0 && fTpat2 >= 0)
     {
-        fh1_Xpos->Reset();
-        fh1_Ypos->Reset();
-        fh2_XYpos->Reset();
+        for (int bit = 0; bit < 16; bit++)
+        {
+            const int tpat = bit + 1; // tpat = 1-16; bit = 0-15
+            const bool isOn = (fHeader->GetTpat() & (1 << bit)) != 0;
+            if (isOn && (tpat < fTpat1 || tpat > fTpat2))
+            {
+                return false;
+            }
+        }
     }
+    return true;
 }
 
 void R3BMwpcOnlineSpectra::Exec(Option_t* /*option*/)
 {
-
-    // Check for requested trigger (Todo: should be done globally / somewhere else)
-    if ((fTrigger >= 0) && (header != nullptr) && (header->GetTrigger() != fTrigger))
-        return;
-
-    if (fTpat1 >= 0 && fTpat2 >= 0 && (header))
+    if (!IsGoodEvent())
     {
-        // fTpat = 1-16; fTpat_bit = 0-15
-        Int_t fTpat_bit1 = fTpat1 - 1;
-        Int_t fTpat_bit2 = fTpat2 - 1;
-        Int_t tpatbin = 0;
-        for (int i = 0; i < 16; i++)
-        {
-            tpatbin = (header->GetTpat() & (1 << i));
-            if (tpatbin != 0 && (i < fTpat_bit1 || i > fTpat_bit2))
-            {
-                return;
-            }
-        }
+        return;
     }
 
-    if (fMapItemsMwpc && fMapItemsMwpc->GetEntriesFast() > 0)
+    // Fill Mapped data
+    if (HasData(fMapItemsMwpc))
     {
-        Int_t nPadsPerEvent[3];
-        for (Int_t plane = 0; plane < 3; plane++)
+        std::array<Int_t, 3> nPadsPerEvent{};
+        for (Int_t ihit = 0; ihit < fMapItemsMwpc->GetEntriesFast(); ihit++)
         {
-            nPadsPerEvent[plane] = 0;
-        }
-        Int_t nHits = fMapItemsMwpc->GetEntriesFast();
-        for (Int_t ihit = 0; ihit < nHits; ihit++)
-        {
-            R3BMwpcMappedData* hit = dynamic_cast<R3BMwpcMappedData*>(fMapItemsMwpc->At(ihit));
-            if (!hit)
+            const auto* hit = dynamic_cast<const R3BMwpcMappedData*>(fMapItemsMwpc->At(ihit));
+            const auto index = hit ? static_cast<int>(hit->GetPlane()) - 1 : -1;
+            if (index < 0 || index >= static_cast<int>(fh2_mwpc_map_q.size()) || !fh2_mwpc_map_q[index])
+            {
                 continue;
-            nPadsPerEvent[hit->GetPlane() - 1]++;
-            fh2_mwpc_map_q[hit->GetPlane() - 1]->Fill(hit->GetPad(), hit->GetQ());
+            }
+            nPadsPerEvent[index]++;
+            fh2_mwpc_map_q[index]->Fill(hit->GetPad(), hit->GetQ());
         }
-        if (fNameDet == "Mwpc1" || fNameDet == "Mwpc2")
+        for (size_t i = 0; i < nPadsPerEvent.size(); i++)
         {
-            for (int plane = 0; plane < 3; plane++)
-                fh1_mwpc_map_nPads[plane]->Fill(nPadsPerEvent[plane]);
-        }
-        else
-        {
-            fh1_mwpc_map_nPads[0]->Fill(nPadsPerEvent[0]);
-            fh1_mwpc_map_nPads[2]->Fill(nPadsPerEvent[2]);
+            if (fh1_mwpc_map_nPads[i])
+            {
+                fh1_mwpc_map_nPads[i]->Fill(nPadsPerEvent[i]);
+            }
         }
     }
 
     // Fill Cal data
-    if (fCalItemsMwpc && fCalItemsMwpc->GetEntriesFast() > 0)
+    if (HasData(fCalItemsMwpc))
     {
-        Int_t nHits = fCalItemsMwpc->GetEntriesFast();
-        Int_t maxpadx = -1, maxpady = -1, maxqx = 0, maxqy = 0;
-        for (Int_t ihit = 0; ihit < nHits; ihit++)
+        MaxPads maxPads;
+        for (Int_t ihit = 0; ihit < fCalItemsMwpc->GetEntriesFast(); ihit++)
         {
-            R3BMwpcCalData* hit = dynamic_cast<R3BMwpcCalData*>(fCalItemsMwpc->At(ihit));
+            const auto* hit = dynamic_cast<const R3BMwpcCalData*>(fCalItemsMwpc->At(ihit));
             if (!hit)
+            {
                 continue;
-            if (hit->GetPlane() == 1 || hit->GetPlane() == 2)
-            // if (hit->GetPlane()==2)
-            {
-                fh1_mwpc_cal[0]->Fill(hit->GetPad());
-                fh2_mwpc_xq->Fill(hit->GetPad() + gRandom->Uniform(-0.5, 0.5), hit->GetQ());
-                if (hit->GetQ() > maxqx)
-                {
-                    maxpadx = hit->GetPad();
-                    maxqx = hit->GetQ();
-                }
             }
-            if (hit->GetPlane() == 3)
+            maxPads.Add(*hit);
+            if (hit->GetPlane() == PlaneX || hit->GetPlane() == PlaneXup)
             {
-                fh1_mwpc_cal[1]->Fill(hit->GetPad());
+                fh1_mwpc_calx->Fill(hit->GetPad());
+                fh2_mwpc_xq->Fill(hit->GetPad() + gRandom->Uniform(-0.5, 0.5), hit->GetQ());
+            }
+            else if (hit->GetPlane() == PlaneY)
+            {
+                fh1_mwpc_caly->Fill(hit->GetPad());
                 fh2_mwpc_yq->Fill(hit->GetPad() + gRandom->Uniform(-0.5, 0.5), hit->GetQ());
-                if (hit->GetQ() > maxqy)
-                {
-                    maxpady = hit->GetPad();
-                    maxqy = hit->GetQ();
-                }
             }
         }
-        if (maxpadx > -1 && maxpady > -1)
-            fh2_mwpc_cal->Fill(maxpadx, maxpady);
+        if (maxPads.GetX() > -1 && maxPads.GetY() > -1)
+        {
+            fh2_mwpc_cal->Fill(maxPads.GetX(), maxPads.GetY());
+        }
     }
 
     // Fill Hit data
-    if (fHitItemsMwpc && fHitItemsMwpc->GetEntriesFast() > 0)
+    if (HasData(fHitItemsMwpc))
     {
-        Int_t nHits = fHitItemsMwpc->GetEntriesFast();
-        for (Int_t ihit = 0; ihit < nHits; ihit++)
+        for (Int_t ihit = 0; ihit < fHitItemsMwpc->GetEntriesFast(); ihit++)
         {
-            R3BMwpcHitData* hit = dynamic_cast<R3BMwpcHitData*>(fHitItemsMwpc->At(ihit));
-            if (!hit)
-                continue;
-            fh1_Xpos->Fill(hit->GetX());
-            fh1_Ypos->Fill(hit->GetY());
-            fh2_XYpos->Fill(hit->GetX(), hit->GetY());
+            if (const auto* hit = dynamic_cast<const R3BMwpcHitData*>(fHitItemsMwpc->At(ihit)))
+            {
+                fh1_Xpos->Fill(hit->GetX());
+                fh1_Ypos->Fill(hit->GetY());
+                fh2_XYpos->Fill(hit->GetX(), hit->GetY());
+            }
         }
     }
 
     fNEvents++;
-    return;
 }
 
 void R3BMwpcOnlineSpectra::FinishEvent()
 {
-    if (fMapItemsMwpc)
-    {
-        fMapItemsMwpc->Clear();
-    }
-    if (fCalItemsMwpc)
-    {
-        fCalItemsMwpc->Clear();
-    }
-    if (fHitItemsMwpc)
-    {
-        fHitItemsMwpc->Clear();
-    }
+    ClearData(fMapItemsMwpc);
+    ClearData(fCalItemsMwpc);
+    ClearData(fHitItemsMwpc);
 }
 
 void R3BMwpcOnlineSpectra::FinishTask()
 {
     if (fMapItemsMwpc)
     {
-        cMwpc_nPads->Write();
-        cMwpcMap->Write();
+        for (auto* canvas : fMapCanvas)
+        {
+            canvas->Write();
+        }
     }
-
     if (fCalItemsMwpc)
     {
-        cMWPCCal->Write();
-        cMWPCCal2D->Write();
+        fCalCanvas[0]->Write();
+        fCalCanvas[1]->Write();
         fh2_mwpc_xq->Write();
         fh2_mwpc_yq->Write();
     }
     if (fHitItemsMwpc)
     {
-        chitx->Write();
-        chity->Write();
-        chitxy->Write();
+        for (auto* canvas : fHitCanvas)
+        {
+            canvas->Write();
+        }
     }
 }
 
