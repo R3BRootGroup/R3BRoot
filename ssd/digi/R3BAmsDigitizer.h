@@ -11,15 +11,21 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-#ifndef R3BAmsDigitizer_H
-#define R3BAmsDigitizer_H 1
+// -------------------------------------------------------------------
+// -----                     R3BAmsDigitizer                     -----
+// -----           Created 09/09/22 by J.L. Rodriguez-Sanchez    -----
+// -------------------------------------------------------------------
 
-#include "FairTask.h"
-#include "R3BAmsStripCalData.h"
-#include "R3BTraPoint.h"
-#include "Rtypes.h"
+#pragma once
 
-class TClonesArray;
+#include <FairTask.h>
+
+#include <Rtypes.h>
+#include <TClonesArray.h>
+
+#include <memory>
+
+class R3BAmsStripCalData;
 
 class R3BAmsDigitizer : public FairTask
 {
@@ -28,29 +34,27 @@ class R3BAmsDigitizer : public FairTask
     R3BAmsDigitizer();
 
     /** Destructor **/
-    virtual ~R3BAmsDigitizer();
+    ~R3BAmsDigitizer() override;
 
     /** Virtual method Init **/
-    virtual InitStatus Init();
+    InitStatus Init() override;
 
     /** Virtual method Exec **/
-    virtual void Exec(Option_t* opt);
+    void Exec(Option_t* /*option*/) override;
 
     /** Virtual method Reset **/
     virtual void Reset();
 
   private:
-    TClonesArray* fPointData;
-    TClonesArray* fCalData;
-
     /** Private method AddCal
      **
      ** Adds a R3BAmsStripCalData data
      **/
     R3BAmsStripCalData* AddCal(Int_t detid, Int_t sideid, Int_t stripid, Double_t energy);
 
-  public:
-    ClassDef(R3BAmsDigitizer, 1);
-};
+    TClonesArray* fPointData = nullptr;     //! Array with Point input data
+    std::unique_ptr<TClonesArray> fCalData; //! Array with Cal output data
 
-#endif /* R3BAmsDigitizer_H */
+  public:
+    ClassDefOverride(R3BAmsDigitizer, 2);
+};
