@@ -11,23 +11,25 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-#ifndef R3BMusliContFact_H
-#define R3BMusliContFact_H
+#pragma once
 
-#include "FairContFact.h"
+#include <FairContFact.h>
 
 class FairContainer;
+class FairParSet;
 
+// Factory for all the parameter containers of libR3BMusli
 class R3BMusliContFact : public FairContFact
 {
+  public:
+    R3BMusliContFact();
+    ~R3BMusliContFact() override = default;
+
+    FairParSet* createContainer(FairContainer* container) override;
+
   private:
     void setAllContainers();
 
   public:
-    R3BMusliContFact();
-    ~R3BMusliContFact() {}
-    FairParSet* createContainer(FairContainer*);
-    ClassDef(R3BMusliContFact, 0) // Factory for all R3BMUSLI parameter containers
+    ClassDefOverride(R3BMusliContFact, 0);
 };
-
-#endif /* R3BMusliContFact_H */

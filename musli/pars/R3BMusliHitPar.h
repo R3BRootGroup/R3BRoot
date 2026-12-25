@@ -11,15 +11,12 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-#ifndef R3BMusliHitPar_H
-#define R3BMusliHitPar_H 1
+#pragma once
 
-#include "FairParGenericSet.h"
+#include <FairParGenericSet.h>
 
-#include "TArrayD.h"
 #include <Rtypes.h>
-#include <stdint.h>
-#include <vector>
+#include <TArrayD.h>
 
 class FairParamList;
 
@@ -32,66 +29,65 @@ class R3BMusliHitPar : public FairParGenericSet
                    const char* context = "MusliHitParContext");
 
     /** Destructor **/
-    virtual ~R3BMusliHitPar();
+    ~R3BMusliHitPar() override;
+
+    // Do not allow copy or assignment
+    R3BMusliHitPar(const R3BMusliHitPar&) = delete;
+    R3BMusliHitPar& operator=(const R3BMusliHitPar&) = delete;
 
     /** Method to reset all parameters **/
-    virtual void clear();
+    void clear() override;
 
     /** Method to store all parameters using FairRuntimeDB **/
-    virtual void putParams(FairParamList* list);
+    void putParams(FairParamList* list) override;
 
     /** Method to retrieve all parameters using FairRuntimeDB**/
-    Bool_t getParams(FairParamList* list);
+    Bool_t getParams(FairParamList* list) override;
 
     /** Method to print values of parameters to the standard output **/
-    virtual void print();
-    void printParams();
+    void print() override;
+    void printParams() override;
 
     /** Accessor functions **/
-    const Int_t GetNumGroupsAnodes() { return fNumGroups; }
-    const Int_t GetNumTypes() { return fNumTypes; }
-    const Int_t GetMaxMult() { return fMaxMult; }
-    const Int_t GetNumParamsEcorrBetaFit() { return fNumParamsEcorrBetaFit; }
-    const Int_t GetNumParamsZFit() { return fNumParamsZFit; }
-    TArrayD* GetEaveVsBetaHitParams() { return fEaveVsBetaHitParams; }
-    TArrayD* GetEcorrBetaHitParams() { return fEcorrBetaHitParams; }
-    TArrayD* GetZHitParams() { return fZHitParams; }
+    [[nodiscard]] Int_t GetNumGroupsAnodes() const { return fNumGroups; }
+    [[nodiscard]] Int_t GetNumTypes() const { return fNumTypes; }
+    [[nodiscard]] Int_t GetMaxMult() const { return fMaxMult; }
+    [[nodiscard]] Int_t GetNumParamsEcorrBetaFit() const { return fNumParamsEcorrBetaFit; }
+    [[nodiscard]] Int_t GetNumParamsZFit() const { return fNumParamsZFit; }
+    [[nodiscard]] TArrayD* GetEaveVsBetaHitParams() const { return fEaveVsBetaHitParams; }
+    [[nodiscard]] TArrayD* GetEcorrBetaHitParams() const { return fEcorrBetaHitParams; }
+    [[nodiscard]] TArrayD* GetZHitParams() const { return fZHitParams; }
 
     void SetNumGroupsAnodes(Int_t n) { fNumGroups = n; }
     void SetNumTypes(Int_t n) { fNumTypes = n; }
     void SetMaxMult(Int_t max) { fMaxMult = max; }
     void SetNumParamsEcorrBetaFit(Int_t n) { fNumParamsEcorrBetaFit = n; }
     void SetNumParamsZFit(Int_t n) { fNumParamsZFit = n; }
+
+    // type and deg are 1-based
     void SetEaveVsBetaHitParams(Double_t val, Int_t type) { fEaveVsBetaHitParams->AddAt(val, type - 1); }
     void SetEcorrBetaHitParams(Double_t val, Int_t type, Int_t deg)
     {
-        // 0 - based
-        int index = (type - 1) * fNumParamsEcorrBetaFit + deg - 1;
-        fEcorrBetaHitParams->AddAt(val, index);
+        fEcorrBetaHitParams->AddAt(val, (type - 1) * fNumParamsEcorrBetaFit + deg - 1);
     }
     void SetZHitParams(Double_t val, Int_t type, Int_t deg)
     {
-        // 0 - based
-        int index = (type - 1) * fNumParamsZFit + deg - 1;
-        fZHitParams->AddAt(val, index);
+        fZHitParams->AddAt(val, (type - 1) * fNumParamsZFit + deg - 1);
     }
 
   private:
-    Int_t fNumGroups; // number of anodes groups at CAL level
-    Int_t fNumTypes;  // number of types (1 type per group of anodes)
-    Int_t fMaxMult;   // maximum number of hits per group of anodes
-    Int_t fNumParamsEcorrBetaFit;
-    Int_t fNumParamsZFit;
+    // The names, types and order of these members define how the container is stored in
+    // the ROOT files. Keep them (or increase the class version) to read the old files.
+    Int_t fNumGroups = 15;            // number of anodes groups at CAL level
+    Int_t fNumTypes = 4;              // number of types (1 type per group of anodes)
+    Int_t fMaxMult = 20;              // maximum number of hits per group of anodes
+    Int_t fNumParamsEcorrBetaFit = 2; // number of parameters of the beta correction
+    Int_t fNumParamsZFit = 3;         // number of parameters of the Z vs sqrt(E) fit
 
-    TArrayD* fEaveVsBetaHitParams;
-    TArrayD* fEcorrBetaHitParams;
-    TArrayD* fZHitParams;
-
-    const R3BMusliHitPar& operator=(const R3BMusliHitPar&);
-    R3BMusliHitPar(const R3BMusliHitPar&);
+    TArrayD* fEaveVsBetaHitParams = nullptr;
+    TArrayD* fEcorrBetaHitParams = nullptr;
+    TArrayD* fZHitParams = nullptr;
 
   public:
-    ClassDef(R3BMusliHitPar, 1);
+    ClassDefOverride(R3BMusliHitPar, 1);
 };
-
-#endif /* R3BMusliHitPar_H */

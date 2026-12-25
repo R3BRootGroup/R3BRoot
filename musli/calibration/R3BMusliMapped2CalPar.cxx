@@ -11,29 +11,73 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-// ROOT headers
-#include "TClonesArray.h"
-#include "TF1.h"
-#include "TGraph.h"
-#include "TH1D.h"
-#include "TMath.h"
-#include "TRandom.h"
-#include "TVector3.h"
-
-// FAIR headers
-#include "FairLogger.h"
-#include "FairRootManager.h"
-#include "FairRunAna.h"
-#include "FairRuntimeDb.h"
-
-#include "R3BLogger.h"
-
 // Musli headers
-#include "R3BMusliCalPar.h"
 #include "R3BMusliMapped2CalPar.h"
+#include "R3BLogger.h"
+#include "R3BMusliCalPar.h"
+#include "R3BMusliLayout.h"
 #include "R3BMusliMappedData.h"
 #include "R3BMwpcHitData.h"
+#include "R3BShared.h"
 #include "R3BTGeoPar.h"
+
+// FAIR headers
+#include <FairLogger.h>
+#include <FairRootManager.h>
+#include <FairRuntimeDb.h>
+
+// ROOT headers
+#include <TClonesArray.h>
+#include <TF1.h>
+#include <TH2D.h>
+#include <TProfile.h>
+
+#include <algorithm>
+#include <array>
+#include <optional>
+
+namespace
+{
+    // X position [mm] of the hit in a Mwpc, only for the events with one hit
+    std::optional<Double_t> GetMwpcX(const TClonesArray& hits, const R3BTGeoPar* geo)
+    {
+        if (hits.GetEntriesFast() != 1 || !geo)
+        {
+            return std::nullopt;
+        }
+        const auto* hit = dynamic_cast<const R3BMwpcHitData*>(hits.At(0));
+        if (!hit)
+        {
+            return std::nullopt;
+        }
+        return hit->GetX() + geo->GetPosX();
+    }
+
+    // Position in Z [mm] of the center of each group of anodes. posZ is the center of the chamber in cm
+    // REMINDER :
+    // for fSignal = [1..8]  8 groups of 2 anodes (width 2A = 50 mm)
+    // for fSignal = [9..12] 4 groups of 4 anodes (width of 4A = 100 mm)
+    // for fSignal = [13,14] 2 groups of 8 anodes (width of 8A = 200 mm)
+    // for fSignal = [15]    1 group of 16 anodes (width of 16A = 400 mm = active volume)
+    std::array<Double_t, R3B::Musli::NbGroups> GetGroupsPosZ(Double_t posZ)
+    {
+        std::array<Double_t, R3B::Musli::NbGroups> zpos{};
+        for (Int_t i = 0; i < 8; i++)
+        {
+            zpos[i] = posZ * 10. - 175. + i * 50.;
+        }
+        for (Int_t i = 8; i < 12; i++)
+        {
+            zpos[i] = posZ * 10. - 150. + (i - 8) * 100.;
+        }
+        for (Int_t i = 12; i < 14; i++)
+        {
+            zpos[i] = posZ * 10. - 100. + (i - 12) * 200.;
+        }
+        zpos[14] = posZ * 10.;
+        return zpos;
+    }
+} // namespace
 
 // R3BMusliMapped2CalPar: Default Constructor --------------------------
 R3BMusliMapped2CalPar::R3BMusliMapped2CalPar()
@@ -41,114 +85,84 @@ R3BMusliMapped2CalPar::R3BMusliMapped2CalPar()
 {
 }
 
-// R3BMusliMapped2CalParPar: Standard Constructor --------------------------
+// R3BMusliMapped2CalPar: Standard Constructor --------------------------
 R3BMusliMapped2CalPar::R3BMusliMapped2CalPar(const TString& name,
                                              Int_t iVerbose,
                                              const TString& namedeta,
                                              const TString& namedetb)
     : FairTask(name, iVerbose)
-    , fNumSignals(18)
-    , fNumGroupsAnodes(15)
-    , fMaxMult(20)
-    , fMinStatistics(1000)
-    , fNumParamsEneFit(2)
-    , fNumParamsPosFit(2)
     , fNameDetA(namedeta)
     , fNameDetB(namedetb)
-    , fLim_DTrawMin(0)
-    , fLim_DTrawMax(24000)
-    , EneCalParams(NULL)
-    , PosCalParams(NULL)
-    , fMusliGeo_Par(NULL)
-    , fMwAGeo_Par(NULL)
-    , fMwBGeo_Par(NULL)
-    , fMusliMappedDataCA(NULL)
-    , fMwAHitDataCA(NULL)
-    , fMwBHitDataCA(NULL)
 {
 }
-
-// Virtual R3BMusliMapped2CalPar: Destructor
-R3BMusliMapped2CalPar::~R3BMusliMapped2CalPar() { LOG(info) << "R3BMusliMapped2CalPar: Delete instance"; }
 
 void R3BMusliMapped2CalPar::SetParContainers()
 {
     // Parameter Container
+    auto* rtdb = FairRuntimeDb::instance();
+    R3BLOG_IF(fatal, !rtdb, "FairRuntimeDb not found");
 
-    FairRuntimeDb* rtdb = FairRuntimeDb::instance();
-    R3BLOG_IF(fatal, !rtdb, "R3BMusliMapped2CalPar::SetParContainers(), FairRuntimeDb not found");
+    const auto getGeoPar = [rtdb](const TString& name)
+    {
+        auto* geo = dynamic_cast<R3BTGeoPar*>(rtdb->getContainer(name));
+        R3BLOG_IF(error, !geo, "Could not access to " << name << " container");
+        return geo;
+    };
 
-    fMusliGeo_Par = dynamic_cast<R3BTGeoPar*>(rtdb->getContainer("MusliGeoPar"));
-    R3BLOG_IF(
-        error, !fMusliGeo_Par, "R3BMusliMapped2CalPar::SetParContainers() Could not access to MusliGeoPar container.");
-
-    fMwAGeo_Par = dynamic_cast<R3BTGeoPar*>(rtdb->getContainer(fNameDetA + "GeoPar"));
-    R3BLOG_IF(error,
-              !fMwAGeo_Par,
-              "R3BMusliMapped2CalPar::SetParContainers() Could not access to " + fNameDetA + "GeoPar container.");
-
-    fMwBGeo_Par = dynamic_cast<R3BTGeoPar*>(rtdb->getContainer(fNameDetB + "GeoPar"));
-    R3BLOG_IF(error,
-              !fMwBGeo_Par,
-              "R3BMusliMapped2CalPar::SetParContainers() Could not access to " + fNameDetB + "GeoPar container.");
+    fMusliGeo_Par = getGeoPar("MusliGeoPar");
+    fMwAGeo_Par = getGeoPar(fNameDetA + "GeoPar");
+    fMwBGeo_Par = getGeoPar(fNameDetB + "GeoPar");
 }
 
 // -----   Public method Init   --------------------------------------------
 InitStatus R3BMusliMapped2CalPar::Init()
 {
-    R3BLOG(info, "R3BMusliMapped2CalPar: Init");
+    R3BLOG(info, "");
 
     // INPUT DATA
-    FairRootManager* rootManager = FairRootManager::Instance();
+    auto* rootManager = FairRootManager::Instance();
     if (!rootManager)
     {
+        R3BLOG(error, "FairRootManager not found");
         return kFATAL;
     }
 
-    fMusliMappedDataCA = dynamic_cast<TClonesArray*>(rootManager->GetObject("MusliMappedData"));
-    if (!fMusliMappedDataCA)
+    const auto getArray = [rootManager](const TString& name)
     {
-        LOG(error) << "R3BMusliMapped2CalPar: MusliMappedData not found";
-        return kFATAL;
-    }
+        auto* array = dynamic_cast<TClonesArray*>(rootManager->GetObject(name));
+        R3BLOG_IF(error, !array, name << " not found");
+        return array;
+    };
 
-    // get access to hit data of the first Mwpc (A)
-    fMwAHitDataCA = dynamic_cast<TClonesArray*>(rootManager->GetObject(fNameDetA + "HitData"));
-    if (!fMwAHitDataCA)
+    fMusliMappedDataCA = getArray("MusliMappedData");
+    fMwAHitDataCA = getArray(fNameDetA + "HitData"); // hit data of the first Mwpc (A)
+    fMwBHitDataCA = getArray(fNameDetB + "HitData"); // hit data of the second Mwpc (B)
+    if (!fMusliMappedDataCA || !fMwAHitDataCA || !fMwBHitDataCA)
     {
-        LOG(error) << "R3BMusliMapped2CalPar: " + fNameDetA + "HitData not found";
         return kFATAL;
     }
 
-    // get access to hit data of the second Mwpc (B)
-    fMwBHitDataCA = dynamic_cast<TClonesArray*>(rootManager->GetObject(fNameDetB + "HitData"));
-    if (!fMwBHitDataCA)
-    {
-        LOG(error) << "R3BMusliMapped2CalPar: " + fNameDetB + "HitData not found";
-        return kFATAL;
-    }
-
-    // for the futur calibration parameters
-    FairRuntimeDb* rtdb = FairRuntimeDb::instance();
+    // for the future calibration parameters
+    auto* rtdb = FairRuntimeDb::instance();
     if (!rtdb)
     {
+        R3BLOG(error, "FairRuntimeDb not found");
         return kFATAL;
     }
 
     fCal_Par = dynamic_cast<R3BMusliCalPar*>(rtdb->getContainer("musliCalPar"));
     if (!fCal_Par)
     {
-        LOG(error) << "R3BMusliMapped2CalPar::Couldn't get handle on musliCalPar container";
+        R3BLOG(error, "Couldn't get handle on musliCalPar container");
         return kFATAL;
     }
 
     // define the 2D histograms for the position calibration of the MusLI
-    char Name[255];
-    fh2_XvsDT = new TH2D*[fNumGroupsAnodes];
+    fh2_XvsDT.clear();
     for (Int_t i = 0; i < fNumGroupsAnodes; i++)
     {
-        sprintf(Name, "Musli_XvsDT_GroupAnode%02d", i);
-        fh2_XvsDT[i] = new TH2D(Name, Name, 1200, 0, 24000, 1300, -20, 110);
+        const auto name = TString::Format("Musli_XvsDT_GroupAnode%02d", i);
+        fh2_XvsDT.push_back(R3B::root_owned<TH2D>(name, name, 1200, 0, 24000, 1300, -20, 110));
     }
 
     return kSUCCESS;
@@ -157,136 +171,107 @@ InitStatus R3BMusliMapped2CalPar::Init()
 // -----   Public method ReInit   ----------------------------------------------
 InitStatus R3BMusliMapped2CalPar::ReInit()
 {
-
     SetParContainers();
     return kSUCCESS;
 }
 
 // -----   Public method Execution   --------------------------------------------
-void R3BMusliMapped2CalPar::Exec(Option_t* option)
+void R3BMusliMapped2CalPar::Exec(Option_t* /*option*/)
 {
+    using R3B::Musli::Tref;
 
-    Int_t nHits = fMusliMappedDataCA->GetEntriesFast();
-    if (nHits == 0)
-        return;
-    R3BMusliMappedData** mappedData = new R3BMusliMappedData*[nHits];
-
-    for (Int_t i = 0; i < fNumSignals; i++)
+    const auto nHits = fMusliMappedDataCA->GetEntriesFast();
+    if (nHits == 0 || fNumSignals <= Tref)
     {
-        multMap[i] = 0;
-        for (Int_t j = 0; j < fMaxMult; j++)
+        return;
+    }
+
+    // Multiplicity (up to fMaxMult) and time of the first hit of each signal
+    std::vector<Int_t> mult(fNumSignals, 0);
+    std::vector<Double_t> time(fNumSignals, 0.);
+    for (Int_t ihit = 0; ihit < nHits; ihit++)
+    {
+        const auto* mapped = dynamic_cast<const R3BMusliMappedData*>(fMusliMappedDataCA->At(ihit));
+        if (!mapped)
         {
-            fEneMap[j][i] = 0;
-            fTimeMap[j][i] = 0;
+            continue;
+        }
+
+        const auto index = static_cast<Int_t>(mapped->GetSignal()) - 1; // 0-based [0..17]
+        if (index < 0 || index >= fNumSignals)
+        {
+            R3BLOG(warn, "Signal id is " << mapped->GetSignal());
+            continue;
+        }
+
+        if (mult[index] < fMaxMult)
+        {
+            if (mult[index] == 0)
+            {
+                time[index] = mapped->GetTime();
+            }
+            mult[index]++;
         }
     }
 
-    for (Int_t i = 0; i < nHits; i++)
+    // Continue only if there is only one TREF signal
+    if (mult[Tref] != 1)
     {
-        mappedData[i] = dynamic_cast<R3BMusliMappedData*>(fMusliMappedDataCA->At(i));
-        UInt_t signal_id = mappedData[i]->GetSignal() - 1; // signal_id is 0-based [0..17]
-        if (multMap[signal_id] < fMaxMult)
-        {
-            fEneMap[multMap[signal_id]][signal_id] = mappedData[i]->GetEnergy();
-            fTimeMap[multMap[signal_id]][signal_id] = mappedData[i]->GetTime();
-            multMap[signal_id]++;
-        }
+        return;
     }
 
-    // Continue only if there is only one TREF signal, otherwise return (->exit Exec())
-    if (multMap[16] != 1)
-        return;
-
-    // Reading the Input -- MwpcA Hit Data -- only if one (X,Y) hit only
-    nHits = fMwAHitDataCA->GetEntriesFast();
-    if (nHits != 1)
-        return;
-    else
+    // Reading the Input -- Mwpc Hit Data -- only if one (X,Y) hit in each Mwpc
+    const auto xMwA = GetMwpcX(*fMwAHitDataCA, fMwAGeo_Par);
+    const auto xMwB = GetMwpcX(*fMwBHitDataCA, fMwBGeo_Par);
+    if (!xMwA || !xMwB || !fMusliGeo_Par)
     {
-        R3BMwpcHitData* hitDataMwA = dynamic_cast<R3BMwpcHitData*>(fMwAHitDataCA->At(0));
-        fXA = hitDataMwA->GetX() + fMwAGeo_Par->GetPosX();
-    }
-
-    // Reading the Input -- MwpcB Hit Data --
-    nHits = fMwBHitDataCA->GetEntriesFast();
-    if (nHits != 1)
         return;
-    else
-    {
-        R3BMwpcHitData* hitDataMwB = dynamic_cast<R3BMwpcHitData*>(fMwBHitDataCA->At(0));
-        fXB = hitDataMwB->GetX() + fMwBGeo_Par->GetPosX();
     }
 
     // --- Calibration from Time at Mapped level to dt_cal in [mm] at CAL level
-    // REMINDER :
-    // for fSignal = [1..8]  8 groups of 2 anodes (width 2A = 50 mm)
-    // for fSignal = [9..12] 4 groups of 4 anodes (width of 4A = 100 mm)
-    // for fSignal = [13,14] 2 groups of 8 anodes (width of 8A = 200 mm)
-    // for fSignal = [15]    1 group of 16 anodes (width of 16A = 400 mm = active volume)
-    Double_t slope = (fXB - fXA) / (fMwBGeo_Par->GetPosZ() - fMwAGeo_Par->GetPosZ());
-    Double_t musliZpos[fNumGroupsAnodes]; // position in Z of each group of anodes
-    Double_t musliXpos[fNumGroupsAnodes]; // position in X extrapolated from MwA & MwB
-    Double_t DTraw[fNumGroupsAnodes];     // raw drift time measured for each group of anodes
+    const Double_t slope = (*xMwB - *xMwA) / (fMwBGeo_Par->GetPosZ() - fMwAGeo_Par->GetPosZ());
+    const auto musliZpos = GetGroupsPosZ(fMusliGeo_Par->GetPosZ());
 
-    for (Int_t i = 0; i < 8; i++)
-        musliZpos[i] = fMusliGeo_Par->GetPosZ() * 10. - 175. + i * 50.;
-    for (Int_t i = 8; i < 12; i++)
-        musliZpos[i] = fMusliGeo_Par->GetPosZ() * 10. - 150. + (i - 8) * 100.;
-    for (Int_t i = 12; i < 14; i++)
-        musliZpos[i] = fMusliGeo_Par->GetPosZ() * 10. - 100. + (i - 12) * 200.;
-    musliZpos[14] = fMusliGeo_Par->GetPosZ() * 10.;
-
-    // Calculating the raw drift times and fill histograms and graphs
-    for (Int_t i = 0; i < fNumGroupsAnodes; i++)
+    // Calculating the raw drift times and fill histograms
+    const auto nGroups = std::min({ fNumGroupsAnodes, R3B::Musli::NbGroups, static_cast<Int_t>(fh2_XvsDT.size()) });
+    for (Int_t i = 0; i < nGroups; i++)
     {
-        DTraw[i] = -10000.;
-        if (multMap[i] == 1)
+        if (mult[i] == 1)
         {
-            DTraw[i] = fTimeMap[0][i] - fTimeMap[0][16];
-            musliXpos[i] = fXA + slope * (musliZpos[i] - fMwAGeo_Par->GetPosZ());
-            fh2_XvsDT[i]->Fill(DTraw[i], musliXpos[i]);
+            const Double_t dtraw = time[i] - time[Tref];
+            // position in X extrapolated from MwA & MwB
+            const Double_t xpos = *xMwA + slope * (musliZpos[i] - fMwAGeo_Par->GetPosZ());
+            fh2_XvsDT[i]->Fill(dtraw, xpos);
         }
     }
-
-    if (mappedData)
-        delete[] mappedData;
-
-    return;
 }
 
 void R3BMusliMapped2CalPar::CalculatePosCalPar()
 {
-    R3BLOG(info, "R3BMusliMapped2CalPar::CalculatePosCalPar()");
-    TH1D* h1_pfx_XvsDT[fNumGroupsAnodes];
-    TF1* fit_pol1_XvsDT[fNumGroupsAnodes];
-    char Name[255];
+    R3BLOG(info, "");
 
-    for (Int_t i = 0; i < fNumGroupsAnodes; i++)
+    for (Int_t i = 0; i < static_cast<Int_t>(fh2_XvsDT.size()); i++)
     {
-        if (fh2_XvsDT[i]->Integral() > fMinStatistics)
+        if (fh2_XvsDT[i]->Integral() <= fMinStatistics)
         {
-            sprintf(Name, "pol1_XvsDT_GroupAnode%02d", i);
-            fit_pol1_XvsDT[i] = new TF1(Name, "[0]+[1]*x", fLim_DTrawMin, fLim_DTrawMax);
-
-            sprintf(Name, "pfx_XvsDT_GroupAnode%02d", i);
-            fh2_XvsDT[i]->ProfileX(Name);
-            h1_pfx_XvsDT[i] = dynamic_cast<TH1D*>(gDirectory->FindObject(Name));
-            h1_pfx_XvsDT[i]->Fit(fit_pol1_XvsDT[i], "R+");
-
-            Double_t offset_alignment = fit_pol1_XvsDT[i]->GetParameter(0);
-            fCal_Par->SetPosParams(offset_alignment, i + 1, 0); // i+1 = signal_id 1-based
-
-            Double_t drift_velocity = fit_pol1_XvsDT[i]->GetParameter(1);
-            fCal_Par->SetPosParams(drift_velocity, i + 1, 1); // i+1 = signal_id 1-based
+            continue;
         }
+
+        auto* fit = R3B::root_owned<TF1>(
+            TString::Format("pol1_XvsDT_GroupAnode%02d", i), "[0]+[1]*x", fLim_DTrawMin, fLim_DTrawMax);
+        auto* profile = fh2_XvsDT[i]->ProfileX(TString::Format("pfx_XvsDT_GroupAnode%02d", i));
+        profile->Fit(fit, "R+");
+
+        const auto signal = i + 1;                                                     // 1-based
+        fCal_Par->SetPosParams(static_cast<Float_t>(fit->GetParameter(0)), signal, 0); // offset alignment
+        fCal_Par->SetPosParams(static_cast<Float_t>(fit->GetParameter(1)), signal, 1); // drift velocity
     }
 }
 
 void R3BMusliMapped2CalPar::FinishTask()
 {
-
     fCal_Par->SetNumSignals(fNumSignals);
-    fCal_Par->SetNumSignals(fNumSignals);
+    fCal_Par->SetNumGroupsAnodes(fNumGroupsAnodes);
     fCal_Par->SetMaxMult(fMaxMult);
     fCal_Par->SetNumParamsEneFit(fNumParamsEneFit);
     fCal_Par->SetNumParamsPosFit(fNumParamsPosFit);
@@ -297,4 +282,4 @@ void R3BMusliMapped2CalPar::FinishTask()
     fCal_Par->setChanged();
 }
 
-ClassImp(R3BMusliMapped2CalPar);
+ClassImp(R3BMusliMapped2CalPar)
