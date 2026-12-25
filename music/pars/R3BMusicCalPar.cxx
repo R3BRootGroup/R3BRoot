@@ -17,22 +17,14 @@
 // ------------------------------------------------------------------
 
 #include "R3BMusicCalPar.h"
+#include "R3BLogger.h"
 
-#include "FairLogger.h"
-#include "FairParamList.h"
-
-#include "TArrayF.h"
-#include "TMath.h"
-#include "TString.h"
-
-#include <iostream>
+#include <FairLogger.h>
+#include <FairParamList.h>
 
 // ---- Standard Constructor ---------------------------------------------------
 R3BMusicCalPar::R3BMusicCalPar(const char* name, const char* title, const char* context)
     : FairParGenericSet(name, title, context)
-    , fNumAnodes(8)
-    , fNumParamsEFit(3) // Gaussian fit
-    , fNumParamsPosFit(2)
 {
     fAnodeCalParams = new TArrayF(fNumAnodes * fNumParamsEFit); // 8 anodes * 3 Calibration-Parameters
     fPosParams = new TArrayF(fNumAnodes * fNumParamsPosFit);
@@ -42,13 +34,9 @@ R3BMusicCalPar::R3BMusicCalPar(const char* name, const char* title, const char* 
 // ----  Destructor ------------------------------------------------------------
 R3BMusicCalPar::~R3BMusicCalPar()
 {
-    clear();
-    if (fIn_use)
-        delete fIn_use;
-    if (fAnodeCalParams)
-        delete fAnodeCalParams;
-    if (fPosParams)
-        delete fPosParams;
+    delete fAnodeCalParams;
+    delete fPosParams;
+    delete fIn_use;
 }
 
 // ----  Method clear ----------------------------------------------------------
@@ -61,9 +49,10 @@ void R3BMusicCalPar::clear()
 // ----  Method putParams ------------------------------------------------------
 void R3BMusicCalPar::putParams(FairParamList* list)
 {
-    LOG(info) << "R3BMusicCalPar::putParams() called";
+    R3BLOG(info, "called");
     if (!list)
     {
+        R3BLOG(error, "Could not find FairParamList");
         return;
     }
 
@@ -73,82 +62,68 @@ void R3BMusicCalPar::putParams(FairParamList* list)
     fIn_use->Set(fNumAnodes);
     list->add("musicInUsePar", *fIn_use);
 
-    Int_t array_size = fNumAnodes * fNumParamsEFit;
-    LOG(info) << "Array Size: " << array_size;
-    fAnodeCalParams->Set(array_size);
+    const auto sizeE = fNumAnodes * fNumParamsEFit;
+    R3BLOG(info, "Array size for the energy: " << sizeE);
+    fAnodeCalParams->Set(sizeE);
     list->add("musicCalEPar", *fAnodeCalParams);
 
     list->add("musicPosFitPar", fNumParamsPosFit);
-    Int_t array_pos = fNumAnodes * fNumParamsPosFit;
-    LOG(info) << "Array Size: " << array_pos;
-    fPosParams->Set(array_pos);
+    const auto sizePos = fNumAnodes * fNumParamsPosFit;
+    R3BLOG(info, "Array size for the position: " << sizePos);
+    fPosParams->Set(sizePos);
     list->add("musicPosPar", *fPosParams);
 }
 
 // ----  Method getParams ------------------------------------------------------
 Bool_t R3BMusicCalPar::getParams(FairParamList* list)
 {
-    LOG(info) << "R3BMusicCalPar::getParams() called";
+    R3BLOG(info, "called");
     if (!list)
     {
-        LOG(error) << "Could not initialize FairParamList";
+        R3BLOG(error, "Could not find FairParamList");
         return kFALSE;
     }
 
-    if (!list->fill("musicAnodeNumberPar", &fNumAnodes))
+    const auto fill = [list](const char* name, auto* value)
     {
-        LOG(error) << "Could not initialize musicAnodeNumberPar";
-        return kFALSE;
-    }
+        const bool found = list->fill(name, value);
+        if (!found)
+        {
+            LOG(error) << "Could not initialize " << name;
+        }
+        return found;
+    };
 
-    if (!list->fill("musicAnodeEFitPar", &fNumParamsEFit))
+    if (!fill("musicAnodeNumberPar", &fNumAnodes) || !fill("musicAnodeEFitPar", &fNumParamsEFit))
     {
-        LOG(error) << "Could not initialize musicAnodeEFitPar";
         return kFALSE;
     }
 
-    LOG(info) << "Nb Anodes: " << fNumAnodes;
+    R3BLOG(info, "Nb of anodes: " << fNumAnodes);
     fIn_use->Set(fNumAnodes);
-    if (!(list->fill("musicInUsePar", fIn_use)))
+    if (!fill("musicInUsePar", fIn_use))
     {
-        LOG(error) << "Could not initialize musicInUsePar";
         return kFALSE;
     }
 
-    Int_t array_size = fNumAnodes * fNumParamsEFit;
-    LOG(info) << "Parameters for E calibration: " << array_size;
-    fAnodeCalParams->Set(array_size);
-
-    if (!(list->fill("musicCalEPar", fAnodeCalParams)))
+    const auto sizeE = fNumAnodes * fNumParamsEFit;
+    R3BLOG(info, "Parameters for E calibration: " << sizeE);
+    fAnodeCalParams->Set(sizeE);
+    if (!fill("musicCalEPar", fAnodeCalParams) || !fill("musicPosFitPar", &fNumParamsPosFit))
     {
-        LOG(error) << "Could not initialize musicCalEPar";
         return kFALSE;
     }
 
-    if (!list->fill("musicPosFitPar", &fNumParamsPosFit))
-    {
-        LOG(error) << "Could not initialize musicPosFitPar";
-        return kFALSE;
-    }
-
-    Int_t array_pos = fNumAnodes * fNumParamsPosFit;
-    LOG(info) << "Parameters for Position calibration: " << array_pos;
-    fPosParams->Set(array_pos);
-
-    if (!(list->fill("musicPosPar", fPosParams)))
-    {
-        LOG(error) << "Could not initialize musicPosPar";
-        return kFALSE;
-    }
-
-    return kTRUE;
+    const auto sizePos = fNumAnodes * fNumParamsPosFit;
+    R3BLOG(info, "Parameters for Position calibration: " << sizePos);
+    fPosParams->Set(sizePos);
+    return fill("musicPosPar", fPosParams);
 }
 
 // ----  Method printParams ----------------------------------------------------
 void R3BMusicCalPar::printParams()
 {
-    LOG(info) << "R3BMusicCalPar::Music anode parameters for energy: " << fNumAnodes * fNumParamsEFit;
-
+    R3BLOG(info, "Music anode parameters for energy: " << fNumAnodes * fNumParamsEFit);
     for (Int_t i = 0; i < fNumAnodes; i++)
     {
         LOG(info) << "Anode number: " << i << " in use " << fIn_use->GetAt(i);
@@ -158,8 +133,7 @@ void R3BMusicCalPar::printParams()
         }
     }
 
-    LOG(info) << "R3BMusicCalPar::Music anode parameters for position: " << fNumAnodes * fNumParamsPosFit;
-
+    R3BLOG(info, "Music anode parameters for position: " << fNumAnodes * fNumParamsPosFit);
     for (Int_t i = 0; i < fNumAnodes; i++)
     {
         LOG(info) << "Anode number: " << i;
@@ -170,4 +144,4 @@ void R3BMusicCalPar::printParams()
     }
 }
 
-ClassImp(R3BMusicCalPar);
+ClassImp(R3BMusicCalPar)

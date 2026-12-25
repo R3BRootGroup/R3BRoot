@@ -18,8 +18,7 @@
  * Do not edit - automatically generated.
  */
 
-#ifndef __GUARD_H101_MUSIC_EXT_H101_MUSIC_H__
-#define __GUARD_H101_MUSIC_EXT_H101_MUSIC_H__
+#pragma once
 
 #ifndef __CINT__
 #include <stdint.h>
@@ -113,7 +112,5 @@ typedef struct EXT_STR_h101_MUSIC_onion_t
         EXT_STR_ITEM_INFO_ZZP(ok, si, offset, struct_t, printerr, MUSIC_TREFv, UINT32, "MUSIC_TREFv", "MUSIC_TREF"); \
                                                                                                                      \
     } while (0);
-
-#endif /*__GUARD_H101_MUSIC_EXT_H101_MUSIC_H__*/
 
 /*******************************************************/

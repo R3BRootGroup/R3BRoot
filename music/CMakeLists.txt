@@ -37,6 +37,8 @@ add_library_with_dictionary(
     pars
     calibration
     online
+    PRIVATE_INCLUDEDIRS
+    common
     DEPENDENCIES
     R3BTracking)
 

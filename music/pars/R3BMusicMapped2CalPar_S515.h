@@ -1,6 +1,6 @@
 /******************************************************************************
- *   Copyright (C) 2019 GSI Helmholtzzentrum für Schwerionenforschung GmbH    *
- *   Copyright (C) 2019-2026 Members of R3B Collaboration                     *
+ *   Copyright (C) 2022 GSI Helmholtzzentrum für Schwerionenforschung GmbH    *
+ *   Copyright (C) 2022-2026 Members of R3B Collaboration                     *
  *                                                                            *
  *             This software is distributed under the terms of the            *
  *                 GNU General Public Licence (GPL) version 3,                *
@@ -17,21 +17,22 @@
 // -----            Created 23/03/2022 M. Feijoo Fontán        -----
 // -----------------------------------------------------------------
 
-#ifndef R3BMusicMapped2CalPar_S515_H
-#define R3BMusicMapped2CalPar_S515_H 1
+#pragma once
 
-#include "FairTask.h"
-#include "R3BMusicMapped2Cal.h"
-#include "R3BMusicMappedData.h"
-#include "TGraph.h"
-#include "TH1F.h"
+#include <FairTask.h>
 
-class TClonesArray;
+#include <Rtypes.h>
+#include <TGraph.h>
+#include <TString.h>
+
+#include <memory>
+#include <vector>
+
 class R3BMusicCalPar;
+class TClonesArray;
 
 class R3BMusicMapped2CalPar_S515 : public FairTask
 {
-
   public:
     /** Default constructor **/
     R3BMusicMapped2CalPar_S515();
@@ -43,25 +44,25 @@ class R3BMusicMapped2CalPar_S515 : public FairTask
                                const TString& namedetb = "Los");
 
     /** Destructor **/
-    virtual ~R3BMusicMapped2CalPar_S515();
+    ~R3BMusicMapped2CalPar_S515() override;
 
     /** Virtual method Exec **/
-    virtual void Exec(Option_t*);
+    void Exec(Option_t* /*option*/) override;
 
     /** Virtual method FinishEvent **/
-    virtual void FinishEvent();
+    void FinishEvent() override {}
 
     /** Virtual method FinishTask **/
-    virtual void FinishTask();
+    void FinishTask() override;
 
     /** Virtual method Reset **/
-    virtual void Reset();
+    virtual void Reset() {}
 
     /** Virtual method Init **/
-    virtual InitStatus Init();
+    InitStatus Init() override;
 
     /** Virtual method ReInit **/
-    virtual InitStatus ReInit();
+    InitStatus ReInit() override;
 
     /** Method to set up the position of MwpcA **/
     void SetPosMwpcA(Float_t pos) { fPosMwpcA = pos; }
@@ -80,38 +81,27 @@ class R3BMusicMapped2CalPar_S515 : public FairTask
     }
 
   private:
-    Int_t fNumAnodes;
-    Int_t fMaxMult;
-    Int_t fMinStadistics;
-    Int_t fNumParams;
-    Int_t fNumPosParams;
-    Int_t fNumAnodesRef;
-    Int_t fLimit_left;
-    Int_t fLimit_right;
-    Int_t fMaxSigma;
-    TArrayF* CalParams;
-    TArrayF* PosParams;
+    Int_t fNumAnodes = 8;
+    Int_t fMinStadistics = 500;
+    Int_t fNumParams = 3;
+    Int_t fNumPosParams = 2;
+    Int_t fLimit_left = 10000;
+    Int_t fLimit_right = 24000;
 
     TString fNameDetA;
-    Float_t fPosMwpcA; // Position in the beam direction in mm
     TString fNameDetB;
-    Float_t fPosLos;   // Position in the beam direction in mm
-    Float_t fPosMusic; // Position in the beam direction in mm
+    Float_t fPosMwpcA = 0.; // Position in the beam direction in mm
+    Float_t fPosLos = 0.;   // Position in the beam direction in mm
+    Float_t fPosMusic = 0.; // Position in the beam direction in mm
 
-    Int_t mulanode[MAX_NB_MUSICANODE + MAX_NB_MUSICTREF];
-    Double_t energy[MAX_MULT_MUSIC_CAL][MAX_NB_MUSICANODE + MAX_NB_MUSICTREF];
-    Double_t dtime[MAX_MULT_MUSIC_CAL][MAX_NB_MUSICANODE + MAX_NB_MUSICTREF];
+    R3BMusicCalPar* fCal_Par = nullptr;         //! Parameter container
+    TClonesArray* fMusicMappedDataCA = nullptr; //! Array with Music Mapped-input data
+    TClonesArray* fHitItemsMwpcA = nullptr;     //! Array with hit items
+    TClonesArray* fHitItemsLos = nullptr;       //! Array with hit items
 
-    R3BMusicCalPar* fCal_Par;         /**< Parameter container. >*/
-    TClonesArray* fMusicMappedDataCA; /**< Array with Music Mapped-input data. >*/
-    TClonesArray* fHitItemsMwpcA;     /**< Array with hit items. */
-    TClonesArray* fHitItemsLos;       /**< Array with hit items. */
-
-    TGraph** fg_anode;
+    std::vector<std::unique_ptr<TGraph>> fg_anode; //! Position vs drift time, one per anode
 
   public:
     // Class definition
-    ClassDef(R3BMusicMapped2CalPar_S515, 1)
+    ClassDefOverride(R3BMusicMapped2CalPar_S515, 2);
 };
-
-#endif

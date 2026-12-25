@@ -11,17 +11,26 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-#ifndef R3BMusic_H
-#define R3BMusic_H 1
+// -------------------------------------------------------------------------
+// -----                        R3BMusic header file                   -----
+// -----                  Created 08/10/19 by JL Rodriguez             -----
+// -------------------------------------------------------------------------
+
+#pragma once
 
 #include "R3BDetector.h"
-#include "TLorentzVector.h"
-#include <map>
 
-class TClonesArray;
-class R3BMusicPoint;
+#include <Rtypes.h>
+#include <TClonesArray.h>
+#include <TGeoMatrix.h>
+#include <TLorentzVector.h>
+#include <TVector3.h>
+
+#include <memory>
+#include <string>
+
 class FairVolume;
-class TGeoRotation;
+class R3BMusicPoint;
 
 class R3BMusic : public R3BDetector
 {
@@ -46,7 +55,7 @@ class R3BMusic : public R3BDetector
     ~R3BMusic() override;
 
     /** Method ProcessHits **/
-    Bool_t ProcessHits(FairVolume* vol = 0) override;
+    Bool_t ProcessHits(FairVolume* vol = nullptr) override;
 
     /** Virtual method EndOfEvent **/
     void EndOfEvent() override;
@@ -68,32 +77,16 @@ class R3BMusic : public R3BDetector
     void Initialize() override;
 
   private:
-    /** Track information to be stored until the track leaves the
-        active volume. **/
-    Int_t fTrackID;                 //!  track index
-    Int_t fTrackPID;                //!  particle identification
-    Int_t fVolumeID;                //!  volume id
-    Int_t fDetCopyID;               //!  Det volume id
-    Int_t fParentTrackID;           //!  parent track index
-    TLorentzVector fPosIn, fPosOut; //!  position
-    TLorentzVector fMomIn, fMomOut; //!  momentum
-    Double32_t fTime;               //!  time
-    Double32_t fLength;             //!  length
-    Double32_t fELoss;              //!  energy loss
-    Int_t fPosIndex;
-
-    TClonesArray* fMusicCollection; //!  The point collection
-
     /** Private method AddPoint  **/
     R3BMusicPoint* AddPoint(Int_t trackID,
                             Int_t detID,
-                            Int_t volid,
-                            Double_t Z,
-                            Double_t A,
-                            TVector3 posIn,
-                            TVector3 pos_out,
-                            TVector3 momIn,
-                            TVector3 momOut,
+                            Int_t detCopyID,
+                            Double_t charge,
+                            Double_t mass,
+                            const TVector3& posIn,
+                            const TVector3& posOut,
+                            const TVector3& momIn,
+                            const TVector3& momOut,
                             Double_t time,
                             Double_t length,
                             Double_t eLoss);
@@ -101,8 +94,16 @@ class R3BMusic : public R3BDetector
     /** Private method ResetParameters **/
     void ResetParameters();
 
+    // Track information to be stored until the track leaves the active volume
+    TLorentzVector fPosIn; //! position when entering active volume
+    TLorentzVector fMomIn; //! momentum when entering active volume
+    Double_t fTime = 0.;   //! time when entering active volume
+    Double_t fLength = 0.; //! length when entering active volume
+    Double_t fELoss = 0.;  //! energy loss
+    Int_t fPosIndex = 0;   // not used, kept to read the old parameter files
+
+    std::unique_ptr<TClonesArray> fMusicPoints; //! The point collection
+
   public:
     ClassDefOverride(R3BMusic, 1);
 };
-
-#endif

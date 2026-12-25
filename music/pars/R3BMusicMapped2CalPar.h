@@ -1,6 +1,6 @@
 /******************************************************************************
- *   Copyright (C) 2019 GSI Helmholtzzentrum für Schwerionenforschung GmbH    *
- *   Copyright (C) 2019-2026 Members of R3B Collaboration                     *
+ *   Copyright (C) 2020 GSI Helmholtzzentrum für Schwerionenforschung GmbH    *
+ *   Copyright (C) 2020-2026 Members of R3B Collaboration                     *
  *                                                                            *
  *             This software is distributed under the terms of the            *
  *                 GNU General Public Licence (GPL) version 3,                *
@@ -17,18 +17,19 @@
 // -----        Created 29/01/20 by J.L. Rodriguez-Sanchez     -----
 // -----------------------------------------------------------------
 
-#ifndef R3BMusicMapped2CalPar_H
-#define R3BMusicMapped2CalPar_H 1
+#pragma once
 
-#include "FairTask.h"
-#include "R3BMusicMapped2Cal.h"
-#include "R3BMusicMappedData.h"
-#include "TGraph.h"
-#include "TH1F.h"
+#include <FairTask.h>
 
-class TClonesArray;
-class R3BCoarseTimeStitch;
+#include <Rtypes.h>
+#include <TGraph.h>
+#include <TString.h>
+
+#include <memory>
+#include <vector>
+
 class R3BMusicCalPar;
+class TClonesArray;
 
 class R3BMusicMapped2CalPar : public FairTask
 {
@@ -43,19 +44,19 @@ class R3BMusicMapped2CalPar : public FairTask
                           const TString& namedetb = "Mwpc2");
 
     /** Destructor **/
-    virtual ~R3BMusicMapped2CalPar();
+    ~R3BMusicMapped2CalPar() override;
 
     /** Virtual method Exec **/
-    virtual void Exec(Option_t*);
+    void Exec(Option_t* /*option*/) override;
 
     /** Virtual method FinishTask **/
-    virtual void FinishTask();
+    void FinishTask() override;
 
     /** Virtual method Init **/
-    virtual InitStatus Init();
+    InitStatus Init() override;
 
     /** Virtual method ReInit **/
-    virtual InitStatus ReInit();
+    InitStatus ReInit() override;
 
     /** Method to set up the position of DetA **/
     void SetPosDetA(Float_t pos) { fPosDetA = pos; }
@@ -74,39 +75,27 @@ class R3BMusicMapped2CalPar : public FairTask
     }
 
   private:
-    Int_t fNumAnodes;
-    Int_t fMaxMult;
-    Int_t fMinStadistics;
-    Int_t fNumParams;
-    Int_t fNumPosParams;
-    Int_t fNumAnodesRef;
-    Int_t fLimit_left;
-    Int_t fLimit_right;
-    Int_t fMaxSigma;
-    TArrayF* CalParams;
-    TArrayF* PosParams;
+    Int_t fNumAnodes = 8;
+    Int_t fMinStadistics = 500;
+    Int_t fNumParams = 3;
+    Int_t fNumPosParams = 2;
+    Int_t fLimit_left = 10000;
+    Int_t fLimit_right = 24000;
 
     TString fNameDetA;
-    Float_t fPosDetA; // Position in the beam direction in mm
     TString fNameDetB;
-    Float_t fPosDetB;  // Position in the beam direction in mm
-    Float_t fPosMusic; // Position in the beam direction in mm
+    Float_t fPosDetA = 0.;  // Position in the beam direction in mm
+    Float_t fPosDetB = 0.;  // Position in the beam direction in mm
+    Float_t fPosMusic = 0.; // Position in the beam direction in mm
 
-    Int_t mulanode[MAX_NB_MUSICANODE + MAX_NB_MUSICTREF];
-    Double_t energy[MAX_MULT_MUSIC_CAL][MAX_NB_MUSICANODE + MAX_NB_MUSICTREF];
-    Double_t dtime[MAX_MULT_MUSIC_CAL][MAX_NB_MUSICANODE + MAX_NB_MUSICTREF];
+    R3BMusicCalPar* fCal_Par = nullptr;         //! Parameter container
+    TClonesArray* fMusicMappedDataCA = nullptr; //! Array with Music Mapped-input data
+    TClonesArray* fHitItemsDetA = nullptr;      //! Array with hit items
+    TClonesArray* fHitItemsDetB = nullptr;      //! Array with hit items
 
-    R3BCoarseTimeStitch* fTimeStitch;
-    R3BMusicCalPar* fCal_Par;         /**< Parameter container. >*/
-    TClonesArray* fMusicMappedDataCA; /**< Array with Music Mapped-input data. >*/
-    TClonesArray* fHitItemsDetA;      /**< Array with hit items. */
-    TClonesArray* fHitItemsDetB;      /**< Array with hit items. */
-
-    TGraph** fg_anode;
+    std::vector<std::unique_ptr<TGraph>> fg_anode; //! Position vs drift time, one per anode
 
   public:
     // Class definition
-    ClassDef(R3BMusicMapped2CalPar, 1)
+    ClassDefOverride(R3BMusicMapped2CalPar, 2);
 };
-
-#endif

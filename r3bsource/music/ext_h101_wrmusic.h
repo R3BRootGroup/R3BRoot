@@ -18,8 +18,7 @@
  * Do not edit - automatically generated.
  */
 
-#ifndef __GUARD_H101_WRMUSIC_EXT_H101_WRMUSIC_H__
-#define __GUARD_H101_WRMUSIC_EXT_H101_WRMUSIC_H__
+#pragma once
 
 #ifndef __CINT__
 #include <stdint.h>
@@ -81,7 +80,5 @@ typedef struct EXT_STR_h101_WRMUSIC_onion_t
             ok, si, offset, struct_t, printerr, TIMESTAMP_MUSIC_WR_T4, UINT32, "TIMESTAMP_MUSIC_WR_T4", 65535); \
                                                                                                                 \
     } while (0);
-
-#endif /*__GUARD_H101_WRMUSIC_EXT_H101_WRMUSIC_H__*/
 
 /*******************************************************/
