@@ -96,7 +96,6 @@ set(SRCS
     tofi/R3BTofiReader.cxx
     pdc/R3BPdcReader.cxx
     califa/R3BCalifaFebexReader.cxx
-    califa/R3BCalifaJulichReader.cxx
     tofd/R3BPtofReader.cxx
     neuland/R3BNeulandTamexReader.cxx
     neuland/R3BNeulandTacquilaReader.cxx
@@ -169,6 +168,9 @@ set(STRUCT_HEADERS
     tofi/ext_h101_tofi.h
     tofd/ext_h101_ptof.h
     pspx/ext_h101_psp.h
+    califa/ext_h101_califa202103.h
+    califa/ext_h101_califajulich.h
+    califa/ext_h101_califa202205.h
     califa/ext_h101_califa202402.h
     califa/ext_h101_califa202506.h
     neuland/ext_h101_raw_nnp_tacquila.h
@@ -251,7 +253,6 @@ set(HEADERS
     tofi/R3BTofiReader.h
     pdc/R3BPdcReader.h
     califa/R3BCalifaFebexReader.h
-    califa/R3BCalifaJulichReader.h
     tofd/R3BPtofReader.h
     neuland/R3BNeulandTamexReader.h
     neuland/R3BNeulandTacquilaReader.h

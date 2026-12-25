@@ -1,6 +1,6 @@
 /******************************************************************************
- *   Copyright (C) 2019 GSI Helmholtzzentrum für Schwerionenforschung GmbH    *
- *   Copyright (C) 2019-2026 Members of R3B Collaboration                     *
+ *   Copyright (C) 2022 GSI Helmholtzzentrum für Schwerionenforschung GmbH    *
+ *   Copyright (C) 2022-2026 Members of R3B Collaboration                     *
  *                                                                            *
  *             This software is distributed under the terms of the            *
  *                 GNU General Public Licence (GPL) version 3,                *
@@ -18,8 +18,7 @@
  * Do not edit - automatically generated.
  */
 
-#ifndef __GUARD_H101_CALIFA_EXT_H101_CALIFA_H__
-#define __GUARD_H101_CALIFA_EXT_H101_CALIFA_H__
+#pragma once
 
 #ifndef __CINT__
 #include <stdint.h>
@@ -39,7 +38,7 @@ typedef int int32_t;
  * Plain structure (layout as ntuple/root file):
  */
 
-typedef struct EXT_STR_h101_CALIFA_t
+typedef struct EXT_STR_h101_CALIFAJULICH_t
 {
     /* RAW */
     uint32_t CALIFA_ENE /* [0,80] */;
@@ -85,7 +84,7 @@ typedef struct EXT_STR_h101_CALIFA_t
     uint32_t CALIFA_DISCARDI[80 EXT_STRUCT_CTRL(CALIFA_DISCARD)] /* [1,80] */;
     uint32_t CALIFA_DISCARDv[80 EXT_STRUCT_CTRL(CALIFA_DISCARD)] /* [0,65535] */;
 
-} EXT_STR_h101_CALIFA;
+} EXT_STR_h101_CALIFAJULICH;
 
 /********************************************************
  *
@@ -93,7 +92,7 @@ typedef struct EXT_STR_h101_CALIFA_t
  * recovered (recommended):
  */
 
-typedef struct EXT_STR_h101_CALIFA_onion_t
+typedef struct EXT_STR_h101_CALIFAJULICH_onion_t
 {
     /* RAW */
     uint32_t CALIFA_ENE;
@@ -133,11 +132,11 @@ typedef struct EXT_STR_h101_CALIFA_onion_t
     uint32_t CALIFA_DISCARDI[80 /* CALIFA_DISCARD */];
     uint32_t CALIFA_DISCARDv[80 /* CALIFA_DISCARD */];
 
-} EXT_STR_h101_CALIFA_onion;
+} EXT_STR_h101_CALIFAJULICH_onion;
 
 /*******************************************************/
 
-#define EXT_STR_h101_CALIFA_ITEMS_INFO(ok, si, offset, struct_t, printerr)                                           \
+#define EXT_STR_h101_CALIFAJULICH_ITEMS_INFO(ok, si, offset, struct_t, printerr)                                     \
     do                                                                                                               \
     {                                                                                                                \
         ok = 1;                                                                                                      \
@@ -202,7 +201,5 @@ typedef struct EXT_STR_h101_CALIFA_onion_t
             ok, si, offset, struct_t, printerr, CALIFA_DISCARDv, UINT32, "CALIFA_DISCARDv", "CALIFA_DISCARD");       \
                                                                                                                      \
     } while (0);
-
-#endif /*__GUARD_H101_CALIFA_EXT_H101_CALIFA_H__*/
 
 /*******************************************************/

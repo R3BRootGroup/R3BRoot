@@ -28,8 +28,44 @@
 extern "C"
 {
 #include "ext_data_client.h"
+#include "ext_h101_califa202103.h"
+#include "ext_h101_califa202205.h"
 #include "ext_h101_califa202402.h"
 #include "ext_h101_califa202506.h"
+#include "ext_h101_califajulich.h"
+}
+
+R3BCalifaFebexReader::R3BCalifaFebexReader(EXT_STR_h101_CALIFA202103_onion* data, size_t offset)
+    : R3BReader("R3BCalifaFebexReader")
+    , fNEvent(0)
+    , fData21(data)
+    , fOffset(offset)
+    , fOnline(kFALSE)
+    , fArray(new TClonesArray("R3BCalifaMappedData"))
+    , fArraytrig(new TClonesArray("R3BCalifaMappedData"))
+{
+}
+
+R3BCalifaFebexReader::R3BCalifaFebexReader(EXT_STR_h101_CALIFAJULICH_onion* data, size_t offset)
+    : R3BReader("R3BCalifaFebexReader")
+    , fNEvent(0)
+    , fDataJulich(data)
+    , fOffset(offset)
+    , fOnline(kFALSE)
+    , fArray(new TClonesArray("R3BCalifaMappedData"))
+    , fArraytrig(new TClonesArray("R3BCalifaMappedData"))
+{
+}
+
+R3BCalifaFebexReader::R3BCalifaFebexReader(EXT_STR_h101_CALIFA202205_onion* data, size_t offset)
+    : R3BReader("R3BCalifaFebexReader")
+    , fNEvent(0)
+    , fData22(data)
+    , fOffset(offset)
+    , fOnline(kFALSE)
+    , fArray(new TClonesArray("R3BCalifaMappedData"))
+    , fArraytrig(new TClonesArray("R3BCalifaMappedData"))
+{
 }
 
 R3BCalifaFebexReader::R3BCalifaFebexReader(EXT_STR_h101_CALIFA202402_onion* data, size_t offset)
@@ -66,7 +102,22 @@ Bool_t R3BCalifaFebexReader::Init(ext_data_struct_info* a_struct_info)
 {
     Int_t okay = 0;
     R3BLOG(info, "");
-    if (fData24 != nullptr)
+    if (fData21 != nullptr)
+    {
+        EXT_STR_h101_CALIFA202103_ITEMS_INFO(okay, *a_struct_info, fOffset, EXT_STR_h101_CALIFA202103, 1);
+        memset(fData21, 0, sizeof *fData21);
+    }
+    else if (fDataJulich != nullptr)
+    {
+        EXT_STR_h101_CALIFAJULICH_ITEMS_INFO(okay, *a_struct_info, fOffset, EXT_STR_h101_CALIFAJULICH, 1);
+        memset(fDataJulich, 0, sizeof *fDataJulich);
+    }
+    else if (fData22 != nullptr)
+    {
+        EXT_STR_h101_CALIFA202205_ITEMS_INFO(okay, *a_struct_info, fOffset, EXT_STR_h101_CALIFA202205, 1);
+        memset(fData22, 0, sizeof *fData22);
+    }
+    else if (fData24 != nullptr)
     {
         EXT_STR_h101_CALIFA202402_ITEMS_INFO(okay, *a_struct_info, fOffset, EXT_STR_h101_CALIFA202402, 1);
         memset(fData24, 0, sizeof *fData24);
@@ -95,7 +146,21 @@ Bool_t R3BCalifaFebexReader::R3BRead()
 {
     R3BLOG(debug1, "Event data.");
 
-    if (fData24 != nullptr)
+    if (fData21 != nullptr)
+    {
+        fData = reinterpret_cast<EXT_STR_h101_CALIFA202103_onion*>(fData21);
+    }
+    else if (fDataJulich != nullptr)
+    {
+        this->ReadJulich();
+        fNEvent += 1;
+        return kTRUE;
+    }
+    else if (fData22 != nullptr)
+    {
+        fData = reinterpret_cast<EXT_STR_h101_CALIFA202205_onion*>(fData22);
+    }
+    else if (fData24 != nullptr)
     {
         fData = reinterpret_cast<EXT_STR_h101_CALIFA202402_onion*>(fData24);
     }
@@ -145,6 +210,34 @@ Bool_t R3BCalifaFebexReader::R3BRead()
 
     fNEvent += 1;
     return kTRUE;
+}
+
+void R3BCalifaFebexReader::ReadJulich()
+{
+    for (int crystal = 0; crystal < fDataJulich->CALIFA_ENE; ++crystal)
+    {
+        UShort_t channelNumber = fDataJulich->CALIFA_ENEI[crystal];
+        int16_t energy = fDataJulich->CALIFA_ENEv[crystal];
+        int16_t nf = fDataJulich->CALIFA_NFv[crystal];
+        int16_t ns = fDataJulich->CALIFA_NSv[crystal];
+
+        uint64_t febextime =
+            ((uint64_t)fDataJulich->CALIFA_TSMSBv[crystal] << 32) | (uint64_t)fDataJulich->CALIFA_TSLSBv[crystal];
+
+        uint64_t wrts = ((uint64_t)fDataJulich->CALIFA_WRTS_T[3].v[crystal] << 48) |
+                        ((uint64_t)fDataJulich->CALIFA_WRTS_T[2].v[crystal] << 32) |
+                        ((uint64_t)fDataJulich->CALIFA_WRTS_T[1].v[crystal] << 16) |
+                        (uint64_t)fDataJulich->CALIFA_WRTS_T[0].v[crystal];
+
+        int32_t ov = fDataJulich->CALIFA_OVv[crystal];
+        int16_t pu = fDataJulich->CALIFA_PILEUPv[crystal];
+        int16_t dc = fDataJulich->CALIFA_DISCARDv[crystal];
+
+        int16_t tot = fDataJulich->CALIFA_TOTv[crystal];
+
+        new ((*fArray)[fArray->GetEntriesFast()])
+            R3BCalifaMappedData(channelNumber, energy, nf, ns, febextime, wrts, ov, pu, dc, tot);
+    }
 }
 
 void R3BCalifaFebexReader::Reset()

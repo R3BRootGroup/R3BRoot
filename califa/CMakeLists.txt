@@ -15,6 +15,7 @@ file(
     GLOB
     SRCS
     ./sim/*.cxx
+    ./digi/*.cxx
     ./pars/*.cxx
     ./online/*.cxx
     ./calibration/*.cxx
@@ -34,6 +35,7 @@ add_library_with_dictionary(
     INCLUDEDIRS
     ${CMAKE_CURRENT_SOURCE_DIR}
     sim
+    digi
     pars
     online
     calibration

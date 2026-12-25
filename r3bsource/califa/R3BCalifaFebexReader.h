@@ -19,6 +19,18 @@
 
 class TClonesArray;
 
+struct EXT_STR_h101_CALIFA202103_t;
+typedef struct EXT_STR_h101_CALIFA202103_t EXT_STR_h101_CALIFA202103;
+typedef struct EXT_STR_h101_CALIFA202103_onion_t EXT_STR_h101_CALIFA202103_onion;
+
+struct EXT_STR_h101_CALIFAJULICH_t;
+typedef struct EXT_STR_h101_CALIFAJULICH_t EXT_STR_h101_CALIFAJULICH;
+typedef struct EXT_STR_h101_CALIFAJULICH_onion_t EXT_STR_h101_CALIFAJULICH_onion;
+
+struct EXT_STR_h101_CALIFA202205_t;
+typedef struct EXT_STR_h101_CALIFA202205_t EXT_STR_h101_CALIFA202205;
+typedef struct EXT_STR_h101_CALIFA202205_onion_t EXT_STR_h101_CALIFA202205_onion;
+
 struct EXT_STR_h101_CALIFA202402_t;
 typedef struct EXT_STR_h101_CALIFA202402_t EXT_STR_h101_CALIFA202402;
 typedef struct EXT_STR_h101_CALIFA202402_onion_t EXT_STR_h101_CALIFA202402_onion;
@@ -44,6 +56,9 @@ class R3BCalifaFebexReader : public R3BReader
      * second parameter seems to be the offset of EXT_STR_h101_califa
      * in the overall event structure.
      */
+    R3BCalifaFebexReader(EXT_STR_h101_CALIFA202103_onion*, size_t);
+    R3BCalifaFebexReader(EXT_STR_h101_CALIFAJULICH_onion*, size_t);
+    R3BCalifaFebexReader(EXT_STR_h101_CALIFA202205_onion*, size_t);
     R3BCalifaFebexReader(EXT_STR_h101_CALIFA202402_onion*, size_t);
     R3BCalifaFebexReader(EXT_STR_h101_CALIFA202506_onion*, size_t);
 
@@ -55,28 +70,36 @@ class R3BCalifaFebexReader : public R3BReader
 
     // Read data from full event structure
     virtual Bool_t R3BRead() override;
+    void ReadJulich();
 
     // Reset
     virtual void Reset() override;
 
     // Accessor to select online mode
-    void SetOnline(Bool_t option) { fOnline = option; }
+    void SetOnline(bool option) { fOnline = option; }
 
   private:
     // An event counter
     unsigned int fNEvent;
     // Reader specific data structure from ucesb
+    EXT_STR_h101_CALIFA202103_onion* fData21 = nullptr;
+    EXT_STR_h101_CALIFAJULICH_onion* fDataJulich = nullptr;
+    EXT_STR_h101_CALIFA202205_onion* fData22 = nullptr;
     EXT_STR_h101_CALIFA202402_onion* fData24 = nullptr;
     EXT_STR_h101_CALIFA202506_onion* fData25 = nullptr;
     // Data offset
     size_t fOffset;
     // Don't store data for online
-    Bool_t fOnline;
+    bool fOnline;
     // Output array
     TClonesArray* fArray;
     TClonesArray* fArraytrig;
 
-    std::variant<EXT_STR_h101_CALIFA202402_onion*, EXT_STR_h101_CALIFA202506_onion*> fData;
+    std::variant<EXT_STR_h101_CALIFA202103_onion*,
+                 EXT_STR_h101_CALIFA202205_onion*,
+                 EXT_STR_h101_CALIFA202402_onion*,
+                 EXT_STR_h101_CALIFA202506_onion*>
+        fData;
 
   public:
     ClassDefOverride(R3BCalifaFebexReader, 0);

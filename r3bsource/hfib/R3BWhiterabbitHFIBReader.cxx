@@ -15,7 +15,7 @@
 #include <FairRootManager.h>
 
 #include "R3BEventHeader.h"
-#include "R3BLogger.h":
+#include "R3BLogger.h"
 #include "R3BWRData.h"
 #include "R3BWhiterabbitHFIBReader.h"
 
