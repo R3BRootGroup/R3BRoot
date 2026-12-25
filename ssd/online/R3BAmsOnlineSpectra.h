@@ -17,29 +17,28 @@
 // -----           Fill AMS online histograms             -----
 // ------------------------------------------------------------
 
-#ifndef R3BAmsOnlineSpectra_H
-#define R3BAmsOnlineSpectra_H
+#pragma once
 
-#include "FairTask.h"
-#include "TCanvas.h"
-#include "TH2F.h"
-#include "TMath.h"
+#include <FairTask.h>
+
+#include <Rtypes.h>
+#include <TString.h>
+
 #include <array>
-#include <cstdlib>
-#include <fstream>
-#include <iostream>
-#include <sstream>
+#include <vector>
 
-class TClonesArray;
-class R3BEventHeader;
 class R3BAmsMappingPar;
+class TCanvas;
+class TClonesArray;
+class TH1;
+class TH1F;
+class TH2F;
 
 /**
  * This tasks reads AMS data and plots online histograms
  */
 class R3BAmsOnlineSpectra : public FairTask
 {
-
   public:
     /**
      * Default constructor.
@@ -59,7 +58,7 @@ class R3BAmsOnlineSpectra : public FairTask
      * Destructor.
      * Frees the memory used by the object.
      */
-    virtual ~R3BAmsOnlineSpectra();
+    ~R3BAmsOnlineSpectra() override = default;
 
     /**
      * Method for task initialization.
@@ -67,30 +66,30 @@ class R3BAmsOnlineSpectra : public FairTask
      * the event loop.
      * @return Initialization status. kSUCCESS, kERROR or kFATAL.
      */
-    virtual InitStatus Init();
+    InitStatus Init() override;
 
     /**
      * Method for event loop implementation.
      * Is called by the framework every time a new event is read.
      * @param option an execution option.
      */
-    virtual void Exec(Option_t* option);
+    void Exec(Option_t* /*option*/) override;
 
     /**
      * A method for finish of processing of an event.
      * Is called by the framework for each event after executing
      * the tasks.
      */
-    virtual void FinishEvent();
+    void FinishEvent() override;
 
     /**
      * Method for finish of the task execution.
      * Is called by the framework after processing the event loop.
      */
-    virtual void FinishTask();
+    void FinishTask() override;
 
     /** Virtual method SetParContainers **/
-    virtual void SetParContainers();
+    void SetParContainers() override;
 
     /**
      * Method to reset histograms
@@ -100,41 +99,51 @@ class R3BAmsOnlineSpectra : public FairTask
   private:
     void SetParameter();
 
-    TClonesArray* fMappedItemsAms; /**< Array with mapped items. */
-    TClonesArray* fCalItemsAms;    /**< Array with cal items. */
-    TClonesArray* fHitItemsAms;    /**< Array with hit items. */
+    void CreateCanvases();
+    void CreateMappedHistos();
+    void CreateCalHistos();
+    void CreateHitHistos();
+    void CreateCorrelationHistos();
 
-    R3BAmsMappingPar* fMap_Par; /**< Container with mapping parameters. >*/
+    void FillMappedHistos();
+    void FillCalHistos();
+    void FillHitHistos();
 
-    // check for trigger should be done globally (somewhere else)
-    R3BEventHeader* header; /**< Event header. */
-    Int_t fTrigger;         /**< Trigger value. */
-    Int_t fNEvents;         /**< Event counter. */
+    /** Only for the experiment s455: two layers of detectors at each side of the beam **/
+    [[nodiscard]] bool HasTwoLayers() const { return fNbDet == 6; }
 
-    TCanvas* cMap;
-    TCanvas *cCalL, *cCalR;
-    TCanvas* cHit[6];
-    TCanvas* cHitAngles;
-    TCanvas* cHitEnergyCor;
-    TCanvas* cHitThetaCor;
-    TCanvas* cHitPhiCor;
+    TClonesArray* fMappedItemsAms = nullptr; //! Array with mapped items
+    TClonesArray* fCalItemsAms = nullptr;    //! Array with cal items
+    TClonesArray* fHitItemsAms = nullptr;    //! Array with hit items
 
-    TH2F* fh_Ams_energy_allStrips[6];
-    TH2F* fh_Ams_energy_allCalStrips[12];
-    TH2F* fh_Ams_hit_Pos[6];
-    TH2F* fh_Ams_hit_E[6];
-    TH2F* fh_Ams_hit_E_theta[6];
-    TH1F* fh_Ams_hit_Mul[6][2];
-    TH2F* fh2_ams_theta_phi[2];
-    TH2F* fh2_ams_e1_e2[2];
-    TH2F* fh2_ams_theta1_theta2[4];
-    TH2F* fh2_ams_phi1_phi2[2];
+    R3BAmsMappingPar* fMap_Par = nullptr; //! Container with mapping parameters
 
-    // TString fAmsFile;        	      /**< Config file name. */
-    Int_t fNbDet; /**< Number of AMS detectors. */
+    Int_t fNEvents = 0; // Event counter
+    Int_t fNbDet = 6;   // Number of AMS detectors
+
+    // Canvases and histograms are owned by ROOT
+    TCanvas* cMap = nullptr;          //!
+    TCanvas* cCalL = nullptr;         //!
+    TCanvas* cCalR = nullptr;         //!
+    std::vector<TCanvas*> cHit;       //! one per detector
+    TCanvas* cHitAngles = nullptr;    //!
+    TCanvas* cHitEnergyCor = nullptr; //!
+    TCanvas* cHitThetaCor = nullptr;  //!
+    TCanvas* cHitPhiCor = nullptr;    //!
+
+    std::vector<TH1*> fHistos; //! All the histograms
+
+    std::vector<TH2F*> fh_Ams_energy_allStrips;       //! one per detector
+    std::vector<TH2F*> fh_Ams_energy_allCalStrips;    //! two per detector: S-side and K-side
+    std::vector<TH2F*> fh_Ams_hit_Pos;                //! one per detector
+    std::vector<TH2F*> fh_Ams_hit_E;                  //! one per detector
+    std::vector<TH2F*> fh_Ams_hit_E_theta;            //! one per detector
+    std::vector<std::array<TH1F*, 2>> fh_Ams_hit_Mul; //! one per detector and side
+    std::array<TH2F*, 2> fh2_ams_theta_phi{};         //! layers: inner and outer
+    std::array<TH2F*, 2> fh2_ams_e1_e2{};             //! right and left
+    std::array<TH2F*, 4> fh2_ams_theta1_theta2{};     //! up-right, up-left, down-right and down-left
+    std::array<TH2F*, 2> fh2_ams_phi1_phi2{};         //! right and left
 
   public:
-    ClassDef(R3BAmsOnlineSpectra, 1)
+    ClassDefOverride(R3BAmsOnlineSpectra, 2)
 };
-
-#endif

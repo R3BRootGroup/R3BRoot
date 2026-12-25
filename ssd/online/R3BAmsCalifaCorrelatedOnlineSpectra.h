@@ -19,18 +19,19 @@
 
 #pragma once
 
-#include "FairTask.h"
-#include "TCanvas.h"
-#include "TH2F.h"
-#include "TMath.h"
-#include <array>
-#include <cstdlib>
-#include <fstream>
-#include <iostream>
-#include <sstream>
+#include <FairTask.h>
 
+#include <Rtypes.h>
+#include <TString.h>
+#include <TVector3.h>
+
+#include <vector>
+
+class TCanvas;
 class TClonesArray;
-class R3BEventHeader;
+class TH1;
+class TH1F;
+class TH2F;
 
 /**
  *  This tasks reads hit data from AMS and califa detectors and plots
@@ -38,7 +39,6 @@ class R3BEventHeader;
  */
 class R3BAmsCalifaCorrelatedOnlineSpectra : public FairTask
 {
-
   public:
     /**
      * Default constructor.
@@ -58,7 +58,7 @@ class R3BAmsCalifaCorrelatedOnlineSpectra : public FairTask
      * Destructor.
      * Frees the memory used by the object.
      */
-    virtual ~R3BAmsCalifaCorrelatedOnlineSpectra();
+    ~R3BAmsCalifaCorrelatedOnlineSpectra() override = default;
 
     /**
      * Method for task initialization.
@@ -66,27 +66,27 @@ class R3BAmsCalifaCorrelatedOnlineSpectra : public FairTask
      * the event loop.
      * @return Initialization status. kSUCCESS, kERROR or kFATAL.
      */
-    virtual InitStatus Init();
+    InitStatus Init() override;
 
     /**
      * Method for event loop implementation.
      * Is called by the framework every time a new event is read.
      * @param option an execution option.
      */
-    virtual void Exec(Option_t* option);
+    void Exec(Option_t* /*option*/) override;
 
     /**
      * A method for finish of processing of an event.
      * Is called by the framework for each event after executing
      * the tasks.
      */
-    virtual void FinishEvent();
+    void FinishEvent() override;
 
     /**
      * Method for finish of the task execution.
      * Is called by the framework after processing the event loop.
      */
-    virtual void FinishTask();
+    void FinishTask() override;
 
     /**
      * Method for setting the number of AMS detectors
@@ -96,37 +96,59 @@ class R3BAmsCalifaCorrelatedOnlineSpectra : public FairTask
     void Reset_AMS_CALIFA_Histo();
 
   private:
-    TClonesArray* fHitItemsAms;    /**< Array with AMS hit items. */
-    TClonesArray* fHitItemsCalifa; /**< Array with CALIFA hit items. */
-    TClonesArray* fCalItemsLos;
+    struct AngleEnergy
+    {
+        Double_t theta = 0.; // degrees
+        Double_t energy = 0.;
+    };
 
-    Double_t fClockFreq; /**< Clock cycle in [ns]. */
+    void CreateHistos();
 
-    // check for trigger should be done globally (somewhere else)
-    R3BEventHeader* header; /**< Event header. */
-    Int_t fTrigger;         /**< Trigger value. */
-    Int_t fNEvents;         /**< Event counter. */
+    /** Fills the position in LOS and returns the position of the beam **/
+    TVector3 FillLosHistos();
 
-    TCanvas *cMap1, *cMap2;
-    TCanvas *cAMSangles, *cHitone, *cHittwo, *cHitPhis;
-    TCanvas *cMap1e, *cMap2e;
-    // TCanvas* cCal;
-    // TCanvas* cHit[4];
+    /** Correlations between AMS and one group of petals of CALIFA **/
+    void FillCoincidences(const std::vector<AngleEnergy>& amsHits,
+                          const std::vector<AngleEnergy>& califaHits,
+                          TH2F* angles,
+                          TH2F* energies);
 
-    TH2F *fh_Califa_coinc_petal1, *fh_Califa_coinc_petal2;
-    TH2F *fh_Califa_coinc_petal1e, *fh_Califa_coinc_petal2e;
-    TH2F* fh_los_pos_MCFD;
-    TH2F* fh_los_pos_TAMEX;
-    TH1F *fh_Ams_openangle1, *fh_Ams_openangle2;
-    TH2F *fh_ams_theta_phi, *fh_ams_thetatop_thetabottom, *fh_ams_thetaright_thetaleft, *fh_ams_phis;
-    // TH2F* fh_Ams_energy_allCalStrips[8];
-    // TH2F* fh_Ams_hit_Pos[4];
-    // TH2F* fh_Ams_hit_E[4];
-    // TH1F* fh_Ams_hit_Mul[4];
+    /** Correlation of phi for two hits in different AMS detectors **/
+    void FillPhis(const TVector3& hit1, const TVector3& hit2);
 
-    // TString fAmsFile;        	      /**< Config file name. */
-    Int_t fNbDet; /**< Number of AMS detectors. */
+    TClonesArray* fHitItemsAms = nullptr;    //! Array with AMS hit items
+    TClonesArray* fHitItemsCalifa = nullptr; //! Array with CALIFA hit items
+    TClonesArray* fCalItemsLos = nullptr;    //! Array with LOS cal items
+
+    Int_t fNEvents = 0; // Event counter
+    Int_t fNbDet = 4;   // Number of AMS detectors
+
+    // Canvases and histograms are owned by ROOT
+    TCanvas* cMap1 = nullptr;      //!
+    TCanvas* cMap2 = nullptr;      //!
+    TCanvas* cAMSangles = nullptr; //!
+    TCanvas* cHitone = nullptr;    //!
+    TCanvas* cHittwo = nullptr;    //!
+    TCanvas* cHitPhis = nullptr;   //!
+    TCanvas* cMap1e = nullptr;     //!
+    TCanvas* cMap2e = nullptr;     //!
+    TCanvas* cLos = nullptr;       //!
+
+    std::vector<TH1*> fHistos; //! All the histograms
+
+    TH2F* fh_Califa_coinc_petal1 = nullptr;      //!
+    TH2F* fh_Califa_coinc_petal2 = nullptr;      //!
+    TH2F* fh_Califa_coinc_petal1e = nullptr;     //!
+    TH2F* fh_Califa_coinc_petal2e = nullptr;     //!
+    TH2F* fh_los_pos_MCFD = nullptr;             //!
+    TH2F* fh_los_pos_TAMEX = nullptr;            //!
+    TH1F* fh_Ams_openangle1 = nullptr;           //!
+    TH1F* fh_Ams_openangle2 = nullptr;           //!
+    TH2F* fh_ams_theta_phi = nullptr;            //!
+    TH2F* fh_ams_thetatop_thetabottom = nullptr; //!
+    TH2F* fh_ams_thetaright_thetaleft = nullptr; //!
+    TH2F* fh_ams_phis = nullptr;                 //!
 
   public:
-    ClassDef(R3BAmsCalifaCorrelatedOnlineSpectra, 1)
+    ClassDefOverride(R3BAmsCalifaCorrelatedOnlineSpectra, 2)
 };

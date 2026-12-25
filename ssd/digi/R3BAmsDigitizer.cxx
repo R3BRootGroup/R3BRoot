@@ -17,96 +17,82 @@
 // -------------------------------------------------------------------
 
 #include "R3BAmsDigitizer.h"
-#include "FairRootManager.h"
+#include "R3BAmsLayout.h"
 #include "R3BAmsStripCalData.h"
 #include "R3BLogger.h"
 #include "R3BTraPoint.h"
-#include "TClonesArray.h"
-#include "TMath.h"
-#include "TVector3.h"
+
+#include <FairRootManager.h>
+
+#include <map>
+#include <tuple>
 
 R3BAmsDigitizer::R3BAmsDigitizer()
-    : FairTask("R3BAmsDigitizer", false)
-    , fPointData(NULL)
-    , fCalData(NULL)
+    : FairTask("R3BAmsDigitizer", 0)
 {
 }
 
-R3BAmsDigitizer::~R3BAmsDigitizer()
-{
-    R3BLOG(debug1, "");
-    if (fPointData)
-    {
-        fPointData->Delete();
-        delete fPointData;
-    }
-}
+R3BAmsDigitizer::~R3BAmsDigitizer() = default;
 
 InitStatus R3BAmsDigitizer::Init()
 {
     R3BLOG(info, "");
 
-    FairRootManager* rootManager = FairRootManager::Instance();
-
-    R3BLOG_IF(fatal, !rootManager, "FairRootManager not found");
+    auto* rootManager = FairRootManager::Instance();
+    if (!rootManager)
+    {
+        R3BLOG(fatal, "FairRootManager not found");
+        return kFATAL;
+    }
 
     fPointData = dynamic_cast<TClonesArray*>(rootManager->GetObject("TraPoint"));
     if (!fPointData)
     {
-        LOG(fatal) << "Init: No CrystalPoint CA";
+        R3BLOG(fatal, "TraPoint not found");
         return kFATAL;
     }
 
-    fCalData = new TClonesArray("R3BAmsStripCalData");
-    rootManager->Register("AmsStripCalData", "AmsCal", fCalData, kTRUE);
+    fCalData = std::make_unique<TClonesArray>("R3BAmsStripCalData");
+    rootManager->Register("AmsStripCalData", "AmsCal", fCalData.get(), kTRUE);
 
     return kSUCCESS;
 }
 
-void R3BAmsDigitizer::Exec(Option_t* option)
+void R3BAmsDigitizer::Exec(Option_t* /*option*/)
 {
+    using namespace R3B::Ams;
+
     // Reset entries in output arrays, local arrays
     Reset();
 
+    // Strips with signal in this event: detector, side and strip
+    std::map<std::tuple<Int_t, Int_t, Int_t>, R3BAmsStripCalData*> strips;
+
     // Reading the Input -- Point data --
-    Int_t nHits = fPointData->GetEntries();
-    if (!nHits)
-        return;
-
-    auto pointData = new R3BTraPoint*[nHits];
-    for (Int_t i = 0; i < nHits; i++)
+    for (Int_t i = 0; i < fPointData->GetEntriesFast(); i++)
     {
-        pointData[i] = dynamic_cast<R3BTraPoint*>(fPointData->At(i));
-
-        Int_t detid = pointData[i]->GetDetectorID();
-        Int_t stripid = pointData[i]->GetDetCopyID() - 1;
-        Int_t sideid = pointData[i]->GetDetCopyID() - 1 < 640 ? 0 : 1;
-        if (sideid == 1)
-            stripid -= 640;
-        Double_t energy = pointData[i]->GetEnergyLoss();
-        Int_t nStripCals = fCalData->GetEntriesFast();
-        Bool_t existHit = 0;
-        if (nStripCals == 0)
+        const auto* point = dynamic_cast<const R3BTraPoint*>(fPointData->At(i));
+        if (!point)
         {
-            AddCal(detid, sideid, stripid, energy);
+            continue;
+        }
+
+        // FIXME: R3BTra numbers the detectors from 1 (or -1 if it does not know the volume), but in
+        // R3BAmsStripCal2Hit they go from 0
+        const auto detid = point->GetDetectorID();
+        const auto copyid = point->GetDetCopyID() - 1; // 0-based
+        const auto sideid = copyid < NbStripsS ? SideS : SideK;
+        const auto stripid = sideid == SideS ? copyid : copyid - NbStripsS;
+
+        auto& strip = strips[{ detid, sideid, stripid }];
+        if (strip)
+        {
+            strip->AddMoreEnergy(point->GetEnergyLoss());
         }
         else
         {
-            for (Int_t j = 0; j < nStripCals; j++)
-            {
-                if ((dynamic_cast<R3BAmsStripCalData*>(fCalData->At(j)))->GetStripId() == stripid &&
-                    (dynamic_cast<R3BAmsStripCalData*>(fCalData->At(j)))->GetSideId() == sideid &&
-                    (dynamic_cast<R3BAmsStripCalData*>(fCalData->At(j)))->GetDetId() == detid)
-                {
-                    (dynamic_cast<R3BAmsStripCalData*>(fCalData->At(j)))->AddMoreEnergy(energy);
-                    existHit = 1; // to avoid the creation of a new StripCal Hit
-                    break;
-                }
-            }
-            if (!existHit)
-                AddCal(detid, sideid, stripid, energy);
+            strip = AddCal(detid, sideid, stripid, point->GetEnergyLoss());
         }
-        existHit = 0;
     }
 }
 
@@ -114,20 +100,20 @@ void R3BAmsDigitizer::Reset()
 {
     R3BLOG(debug1, "Clearing StripCalData Structure");
     if (fCalData)
+    {
         fCalData->Clear();
+    }
 }
 
 R3BAmsStripCalData* R3BAmsDigitizer::AddCal(Int_t detid, Int_t sideid, Int_t stripid, Double_t energy)
 {
-    TClonesArray& clref = *fCalData;
-    Int_t size = clref.GetEntriesFast();
-
     R3BLOG_IF(info,
-              fVerbose,
-              "Adding StripCalData " << " with unique identifier " << detid << " strip " << stripid << " side "
-                                     << sideid << " energy=" << energy);
+              fVerbose > 0,
+              "Adding StripCalData with unique identifier " << detid << " strip " << stripid << " side " << sideid
+                                                            << " energy=" << energy);
 
-    return new (clref[size]) R3BAmsStripCalData(detid, sideid, stripid, energy);
+    auto& clref = *fCalData;
+    return new (clref[clref.GetEntriesFast()]) R3BAmsStripCalData(detid, sideid, stripid, energy);
 }
 
-ClassImp(R3BAmsDigitizer);
+ClassImp(R3BAmsDigitizer)

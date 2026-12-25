@@ -16,160 +16,111 @@
 // -----             Created 29/05/18  by J.L. Rodriguez-Sanchez       -----
 // -------------------------------------------------------------------------
 
-// ROOT headers
-#include "TClonesArray.h"
-#include "TMath.h"
-#include "TRandom.h"
-
-// Fair headers
-#include "FairLogger.h"
-#include "FairRootManager.h"
-#include "FairRunAna.h"
-#include "FairRuntimeDb.h"
-
-#include <iomanip>
-
 // AMS headers
 #include "R3BAmsMapped2StripCal.h"
+#include "R3BAmsLayout.h"
 #include "R3BAmsMappedData.h"
 #include "R3BAmsStripCalData.h"
 #include "R3BAmsStripCalPar.h"
+#include "R3BLogger.h"
+
+// Fair headers
+#include <FairRootManager.h>
+#include <FairRuntimeDb.h>
 
 // R3BAmsMapped2StripCal: Default Constructor --------------------------
 R3BAmsMapped2StripCal::R3BAmsMapped2StripCal()
-    : FairTask("R3B AMS Calibrator", 1)
-    , NumDets(0)
-    , NumStrips(0)
-    , NumStripsS(0)
-    , NumStripsK(0)
-    , NumParams(0)
-    , MaxSigma(5)
-    , fTimesSigma(5.)
-    , CalParams(NULL)
-    , fCal_Par(NULL)
-    , fAmsMappedDataCA(NULL)
-    , fAmsStripCalDataCA(NULL)
-    , fOnline(kFALSE)
+    : R3BAmsMapped2StripCal("R3B AMS Calibrator", 1)
 {
 }
 
-// R3BAmsMapped2StripCalPar: Standard Constructor --------------------------
+// R3BAmsMapped2StripCal: Standard Constructor --------------------------
 R3BAmsMapped2StripCal::R3BAmsMapped2StripCal(const TString& name, Int_t iVerbose)
     : FairTask(name, iVerbose)
-    , NumDets(0)
-    , NumStrips(0)
-    , NumStripsS(0)
-    , NumStripsK(0)
-    , NumParams(0)
-    , MaxSigma(5)
-    , fTimesSigma(5.)
-    , CalParams(NULL)
-    , fCal_Par(NULL)
-    , fAmsMappedDataCA(NULL)
-    , fAmsStripCalDataCA(NULL)
-    , fOnline(kFALSE)
 {
 }
 
 // Virtual R3BAmsMapped2StripCal: Destructor
-R3BAmsMapped2StripCal::~R3BAmsMapped2StripCal()
-{
-    LOG(info) << "R3BAmsMapped2StripCal: Delete instance";
-    if (fAmsMappedDataCA)
-        delete fAmsMappedDataCA;
-    if (fAmsStripCalDataCA)
-        delete fAmsStripCalDataCA;
-}
+R3BAmsMapped2StripCal::~R3BAmsMapped2StripCal() = default;
 
 void R3BAmsMapped2StripCal::SetParContainers()
 {
-
     // Parameter Container
     // Reading amsStripCalPar from FairRuntimeDb
-    FairRuntimeDb* rtdb = FairRuntimeDb::instance();
-    if (!rtdb)
-    {
-        LOG(error) << "FairRuntimeDb not opened!";
-    }
+    auto* rtdb = FairRuntimeDb::instance();
+    R3BLOG_IF(fatal, !rtdb, "FairRuntimeDb not found");
 
     fCal_Par = dynamic_cast<R3BAmsStripCalPar*>(rtdb->getContainer("amsStripCalPar"));
     if (!fCal_Par)
     {
-        LOG(error) << "R3BAmsMapped2StripCalPar::Init() Couldn't get handle on amsStripCalPar container";
+        R3BLOG(error, "Couldn't get handle on amsStripCalPar container");
     }
     else
     {
-        LOG(info) << "R3BAmsMapped2StripCalPar:: amsStripCalPar container open";
+        R3BLOG(info, "amsStripCalPar container open");
     }
 }
 
 void R3BAmsMapped2StripCal::SetParameter()
 {
-
     //--- Parameter Container ---
-    NumDets = fCal_Par->GetNumDets();            // Number of Detectors
-    NumStrips = fCal_Par->GetNumStrips();        // Number of Strips
-    NumStripsS = fCal_Par->GetNumStripsS();      // Number of Strips S-side
-    NumStripsK = fCal_Par->GetNumStripsK();      // Number of Strips K-side
-    NumParams = fCal_Par->GetNumParametersFit(); // Number of Parameters
+    fNumDets = fCal_Par->GetNumDets();            // Number of Detectors
+    fNumStrips = fCal_Par->GetNumStrips();        // Number of Strips
+    fNumStripsS = fCal_Par->GetNumStripsS();      // Number of Strips S-side
+    fNumParams = fCal_Par->GetNumParametersFit(); // Number of Parameters
+    fCalParams = fCal_Par->GetStripCalParams();   // Array with the Cal parameters
 
-    LOG(info) << "R3BAmsMapped2StripCal: Nb detectors: " << NumDets;
-    LOG(info) << "R3BAmsMapped2StripCal: Nb strips: " << NumStrips;
-    LOG(info) << "R3BAmsMapped2StripCal: Nb strips S-side: " << NumStripsS;
-    LOG(info) << "R3BAmsMapped2StripCal: Nb strips K-side: " << NumStripsK;
-    LOG(info) << "R3BAmsMapped2StripCal: Nb parameters from pedestal fit: " << NumParams;
-
-    CalParams = new TArrayF();
-    Int_t array_size = NumDets * NumStrips * NumParams;
-    CalParams->Set(array_size);
-    CalParams = fCal_Par->GetStripCalParams(); // Array with the Cal parameters
+    R3BLOG(info, "Nb detectors: " << fNumDets);
+    R3BLOG(info, "Nb strips: " << fNumStrips);
+    R3BLOG(info, "Nb strips S-side: " << fNumStripsS);
+    R3BLOG(info, "Nb strips K-side: " << fCal_Par->GetNumStripsK());
+    R3BLOG(info, "Nb parameters from pedestal fit: " << fNumParams);
 
     // Count the number of dead strips per AMS detector
-    for (Int_t d = 0; d < NumDets; d++)
+    for (Int_t d = 0; d < fNumDets; d++)
     {
         Int_t numdeadstrips = 0;
-        for (Int_t i = 0; i < NumStrips; i++)
+        for (Int_t i = 0; i < fNumStrips; i++)
         {
-            if (CalParams->GetAt(NumParams * i + 1 + NumStrips * d * NumParams) == -1)
+            if (fCalParams->GetAt(fNumParams * (i + fNumStrips * d) + 1) == -1)
+            {
                 numdeadstrips++;
-            // LOG(info)<<"Nb detectors: "<< d<<", strip: "<<i<<" : " <<
-            // CalParams->GetAt(NumParams*i+1+NumStrips*d*NumParams)<<" : " <<
-            // CalParams->GetAt(NumParams*i+2+NumStrips*d*NumParams);
+            }
         }
-        LOG(info) << "R3BAmsMapped2StripCal: Nb of dead strips in AMS detector " << d << ": " << numdeadstrips;
+        R3BLOG(info, "Nb of dead strips in AMS detector " << d << ": " << numdeadstrips);
     }
 }
 
 // -----   Public method Init   --------------------------------------------
 InitStatus R3BAmsMapped2StripCal::Init()
 {
-    LOG(info) << "R3BAmsMapped2StripCal: Init";
+    R3BLOG(info, "");
 
     // INPUT DATA
-    FairRootManager* rootManager = FairRootManager::Instance();
+    auto* rootManager = FairRootManager::Instance();
     if (!rootManager)
     {
+        R3BLOG(error, "FairRootManager not found");
+        return kFATAL;
+    }
+
+    if (!fCal_Par)
+    {
+        R3BLOG(error, "amsStripCalPar container not found");
         return kFATAL;
     }
 
     fAmsMappedDataCA = dynamic_cast<TClonesArray*>(rootManager->GetObject("AmsMappedData"));
     if (!fAmsMappedDataCA)
     {
+        R3BLOG(error, "AmsMappedData not found");
         return kFATAL;
     }
 
     // OUTPUT DATA
     // Calibrated data
-    fAmsStripCalDataCA = new TClonesArray("R3BAmsStripCalData", 10);
-
-    if (!fOnline)
-    {
-        rootManager->Register("AmsStripCalData", "AMS strip Cal", fAmsStripCalDataCA, kTRUE);
-    }
-    else
-    {
-        rootManager->Register("AmsStripCalData", "AMS strip Cal", fAmsStripCalDataCA, kFALSE);
-    }
+    fAmsStripCalDataCA = std::make_unique<TClonesArray>("R3BAmsStripCalData");
+    rootManager->Register("AmsStripCalData", "AMS strip Cal", fAmsStripCalDataCA.get(), !fOnline);
 
     SetParameter();
     return kSUCCESS;
@@ -184,128 +135,62 @@ InitStatus R3BAmsMapped2StripCal::ReInit()
 }
 
 // -----   Public method Execution   --------------------------------------------
-void R3BAmsMapped2StripCal::Exec(Option_t* option)
+void R3BAmsMapped2StripCal::Exec(Option_t* /*option*/)
 {
     // Reset entries in output arrays, local arrays
     Reset();
 
-    if (!fCal_Par)
-    {
-        LOG(error) << "NO Container Parameter!!";
-    }
-
     // Reading the Input -- Mapped Data --
-    Int_t nHits = fAmsMappedDataCA->GetEntriesFast();
-    if (nHits != NumStrips * NumDets && nHits > 0)
-        LOG(warn) << "R3BAmsMapped2StripCal: nHits!=NumStrips*NumDets";
-    if (!nHits)
-        return;
+    const auto nHits = fAmsMappedDataCA->GetEntriesFast();
+    R3BLOG_IF(warn, nHits > 0 && nHits != fNumStrips * fNumDets, "nHits!=NumStrips*NumDets");
 
-    R3BAmsMappedData** mappedData;
-    mappedData = new R3BAmsMappedData*[nHits];
-    Int_t detId;
-    Int_t sideId;
-    Int_t stripId;
-    Double_t energy;
-    Double_t pedestal = 0.;
-    Double_t sigma = 0.;
-    // Double_t SynAdcs[16*NumDets];
-
-    // Look for ADC baselines
-    // for(Int_t i = 0; i < 16*NumDets; i++)SynAdcs[i]=0.;
-
-    Int_t nbadc = 0;
-    Int_t minnb = 4;
-    Double_t h = 0;
-    /*
-    for(Int_t i = 0; i < nHits; i++) {
-      mappedData[i] = (R3BAmsMappedData*)(fAmsMappedDataCA->At(i));
-
-      detId   = mappedData[i]->GetDetectorId();
-      stripId = mappedData[i]->GetStripId();
-
-      pedestal=CalParams->GetAt(NumParams*stripId+1);
-      sigma=CalParams->GetAt(NumParams*stripId+2);
-      energy  = mappedData[i]->GetEnergy()-pedestal;
-
-  //LOG(warn)<<  pedestal << " "<<  sigma << " " <<  energy << " "<<nbadc;
-
-      if(energy<sigma*3. && i<64*(nbadc+1)){
-       if(pedestal>-1){
-        SynAdcs[nbadc]=SynAdcs[nbadc]+energy;
-        h=h+1.;
-        if(h==minnb){
-         SynAdcs[nbadc]=SynAdcs[nbadc]/h;
-         nbadc++;
-         i=64*nbadc-1;
-         h=0;
-        }
-       }
-      }else{
-       SynAdcs[nbadc]=0.;
-       LOG(warn) << "R3BAmsMapped2StripCal: NO baseline found for ADC "<<nbadc;
-       nbadc++;
-      }
-    }
-    */
-
-    nbadc = 0;
     for (Int_t i = 0; i < nHits; i++)
     {
-        mappedData[i] = dynamic_cast<R3BAmsMappedData*>(fAmsMappedDataCA->At(i));
-        detId = mappedData[i]->GetDetectorId();
-        stripId = mappedData[i]->GetStripId();
-
-        pedestal = CalParams->GetAt(NumParams * stripId + 1 + detId * NumStrips * NumParams);
-        sigma = CalParams->GetAt(NumParams * stripId + 2 + detId * NumStrips * NumParams);
-
-        if (stripId < NumStripsS)
+        const auto* mappedData = dynamic_cast<const R3BAmsMappedData*>(fAmsMappedDataCA->At(i));
+        if (!mappedData)
         {
-            sideId = 0;
+            continue;
         }
-        else
-        {
-            sideId = 1;
-            stripId = stripId - NumStripsS;
-        }
-        /*        if (i % 63 == 0 && i > 0)
-                {
-                    nbadc++;
-                }
-        */
-        energy = mappedData[i]->GetEnergy() - pedestal - fTimesSigma * sigma; //-SynAdcs[nbadc];
 
-        // We accept the hit if the energy is larger than 5 times the sigma of the pedestal
-        // and the strip is not dead
+        const auto detId = mappedData->GetDetectorId();
+        const auto stripId = mappedData->GetStripId();
+        if (!R3B::Ams::IsInRange(detId, fNumDets) || !R3B::Ams::IsInRange(stripId, fNumStrips))
+        {
+            R3BLOG(warn, "Strip " << stripId << " of the detector " << detId << " is not in the parameters");
+            continue;
+        }
+
+        const Double_t pedestal = fCalParams->GetAt(fNumParams * (stripId + detId * fNumStrips) + 1);
+        const Double_t sigma = fCalParams->GetAt(fNumParams * (stripId + detId * fNumStrips) + 2);
+
+        // The mean value of the pedestal plus fTimesSigma times its sigma is subtracted from the energy of the strip.
+        // We accept the hit if the result is positive and the strip is not dead
+        const Double_t energy = mappedData->GetEnergy() - pedestal - fTimesSigma * sigma;
         if (energy > 0. && pedestal != -1)
         {
-            AddCalData(detId, sideId, stripId, energy);
+            const bool isSideS = stripId < fNumStripsS;
+            AddCalData(
+                detId, isSideS ? R3B::Ams::SideS : R3B::Ams::SideK, isSideS ? stripId : stripId - fNumStripsS, energy);
         }
     }
-
-    if (mappedData)
-        delete[] mappedData;
-    return;
 }
-
-// -----   Protected method Finish   --------------------------------------------
-void R3BAmsMapped2StripCal::Finish() {}
 
 // -----   Public method Reset   ------------------------------------------------
 void R3BAmsMapped2StripCal::Reset()
 {
-    LOG(debug) << "Clearing StripCalData Structure";
+    R3BLOG(debug1, "Clearing StripCalData Structure");
     if (fAmsStripCalDataCA)
+    {
         fAmsStripCalDataCA->Clear();
+    }
 }
 
 // -----   Private method AddCalData  --------------------------------------------
 R3BAmsStripCalData* R3BAmsMapped2StripCal::AddCalData(Int_t detid, Int_t sideid, Int_t stripid, Double_t energy)
 {
     // It fills the R3BAmsStripCalData
-    TClonesArray& clref = *fAmsStripCalDataCA;
-    Int_t size = clref.GetEntriesFast();
-    return new (clref[size]) R3BAmsStripCalData(detid, sideid, stripid, energy);
+    auto& clref = *fAmsStripCalDataCA;
+    return new (clref[clref.GetEntriesFast()]) R3BAmsStripCalData(detid, sideid, stripid, energy);
 }
 
 ClassImp(R3BAmsMapped2StripCal)

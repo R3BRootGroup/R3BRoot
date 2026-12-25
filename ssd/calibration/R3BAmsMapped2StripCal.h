@@ -17,24 +17,22 @@
 // -----             Created 29/05/18  by J.L. Rodriguez-Sanchez    -----
 // ----------------------------------------------------------------------
 
-#ifndef R3BAmsMapped2StripCal_H
-#define R3BAmsMapped2StripCal_H
+#pragma once
 
-#include "FairTask.h"
-
-#include "R3BAmsMapped2StripCalPar.h"
-#include "R3BAmsMappedData.h"
-#include "R3BAmsStripCalData.h"
+#include <FairTask.h>
 
 #include <Rtypes.h>
-#include <TRandom.h>
+#include <TArrayF.h>
+#include <TClonesArray.h>
+#include <TString.h>
 
-class TClonesArray;
+#include <memory>
+
+class R3BAmsStripCalData;
 class R3BAmsStripCalPar;
 
 class R3BAmsMapped2StripCal : public FairTask
 {
-
   public:
     /** Default constructor **/
     R3BAmsMapped2StripCal();
@@ -43,25 +41,25 @@ class R3BAmsMapped2StripCal : public FairTask
     R3BAmsMapped2StripCal(const TString& name, Int_t iVerbose = 1);
 
     /** Destructor **/
-    virtual ~R3BAmsMapped2StripCal();
+    ~R3BAmsMapped2StripCal() override;
 
     /** Virtual method Exec **/
-    virtual void Exec(Option_t* option);
+    void Exec(Option_t* /*option*/) override;
 
     /** Virtual method Reset **/
     virtual void Reset();
 
-    virtual void SetParContainers();
+    void SetParContainers() override;
 
     // Fair specific
     /** Virtual method Init **/
-    virtual InitStatus Init();
+    InitStatus Init() override;
 
     /** Virtual method ReInit **/
-    virtual InitStatus ReInit();
+    InitStatus ReInit() override;
 
     /** Virtual method Finish **/
-    virtual void Finish();
+    void Finish() override {}
 
     void SetOnline(Bool_t option) { fOnline = option; }
 
@@ -73,28 +71,24 @@ class R3BAmsMapped2StripCal : public FairTask
   private:
     void SetParameter();
 
-    Int_t NumDets;
-    Int_t NumStrips;
-    Int_t NumStripsS;
-    Int_t NumStripsK;
-    Int_t NumParams;
-    Int_t MaxSigma;
-    Double_t fTimesSigma;
-    TArrayF* CalParams;
-
-    Bool_t fOnline; // Don't store data for online
-
-    R3BAmsStripCalPar* fCal_Par;      /**< Parameter container. >*/
-    TClonesArray* fAmsMappedDataCA;   /**< Array with AMS Mapped input data. >*/
-    TClonesArray* fAmsStripCalDataCA; /**< Array with AMS Cal output data. >*/
-
     /** Private method AddCalData **/
     //** Adds a AmsStripCalData to the StripCalCollection
     R3BAmsStripCalData* AddCalData(Int_t detid, Int_t sideid, Int_t stripid, Double_t energy);
 
+    Int_t fNumDets = 0;
+    Int_t fNumStrips = 0;
+    Int_t fNumStripsS = 0;
+    Int_t fNumParams = 0;
+    Double_t fTimesSigma = 5.;
+    Bool_t fOnline = kFALSE; // Don't store data for online
+
+    const TArrayF* fCalParams = nullptr; //! owned by the parameter container
+
+    R3BAmsStripCalPar* fCal_Par = nullptr;            //! Parameter container
+    TClonesArray* fAmsMappedDataCA = nullptr;         //! Array with AMS Mapped input data
+    std::unique_ptr<TClonesArray> fAmsStripCalDataCA; //! Array with AMS Cal output data
+
   public:
     // Class definition
-    ClassDef(R3BAmsMapped2StripCal, 1)
+    ClassDefOverride(R3BAmsMapped2StripCal, 2);
 };
-
-#endif
