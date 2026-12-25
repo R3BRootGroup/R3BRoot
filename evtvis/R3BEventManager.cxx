@@ -12,54 +12,70 @@
  ******************************************************************************/
 
 #include "R3BEventManager.h"
+#include "R3BCalifaDraw.h"
 #include "R3BIonName.h"
 
 #include <FairLogger.h>
 #include <TDatabasePDG.h>
-#include <TEveGeoNode.h>
 #include <TEveManager.h>
 #include <TGeoManager.h>
-#include <TString.h>
+#include <TGeoVolume.h>
 
-#include <fmt/core.h>
-#include <iostream>
 #include <string>
 
-using namespace std;
-
-R3BEventManager* R3BEventManager::fgRinstance = 0;
-
-R3BEventManager* R3BEventManager::Instance() { return fgRinstance; }
-
 R3BEventManager::R3BEventManager()
-    : FairEventManager()
 {
-    LOG(info) << "calling ctor Event Manager";
-    fgRinstance = this;
+    LOG(info) << "Creating R3B event manager";
+    fgInstance = this;
+}
+
+R3BEventManager::~R3BEventManager()
+{
+    if (fgInstance == this)
+    {
+        fgInstance = nullptr;
+    }
+}
+
+void R3BEventManager::Init(Int_t visopt, Int_t vislvl, Int_t maxvisnds)
+{
+    FairEventManager::Init(visopt, vislvl, maxvisnds);
+
+    auto* top = gGeoManager ? gGeoManager->GetTopVolume() : nullptr;
+    if (!gEve || !top)
+    {
+        return;
+    }
+
+    if (gGeoManager->GetVolume("CalifaWorld"))
+    {
+        R3BCalifaDraw::AddToScene(*top, *gEve);
+    }
 }
 
 void R3BEventManager::AddParticlesToPdgDataBase(Int_t pdgCode)
 {
-    TDatabasePDG* pdgDB = TDatabasePDG::Instance();
+    constexpr int ionOffset = 1000000000; // PDG ion code: 10LZZZAAAI
+    constexpr double amuToGeV = 0.93149410;
 
-    if (!pdgDB->GetParticle(pdgCode))
+    auto* pdgDB = TDatabasePDG::Instance();
+    if (pdgCode < ionOffset || pdgDB->GetParticle(pdgCode))
     {
-        int temp = pdgCode / 1E8;
-        temp = pdgCode - temp * 1E8;
-        int element = temp / 1E4;
-        int mass = (temp - element * 1E4) / 10;
-
-        bool particleRecognised = true;
-        std::string name(64, '\0');
-
-        particleRecognised = static_cast<R3BIonName*>(fIonName)->GetIonName(element, name.data());
-
-        if (particleRecognised)
-        {
-            auto title = TString::Format("%s%d", name.c_str(), mass);
-            pdgDB->AddParticle(name.c_str(), title.Data(), mass, kTRUE, 0, 0, "Ion", pdgCode);
-        }
+        return;
     }
+
+    const int charge = (pdgCode / 10000) % 1000;
+    const int massNumber = (pdgCode / 10) % 1000;
+
+    const auto symbol = R3BIonName::GetIonName(charge);
+    if (symbol.empty())
+    {
+        return;
+    }
+
+    const auto name = std::string(symbol) + std::to_string(massNumber);
+    // TParticlePDG: mass in GeV, charge in units of |e|/3
+    pdgDB->AddParticle(name.c_str(), name.c_str(), massNumber * amuToGeV, kTRUE, 0., 3. * charge, "Ion", pdgCode);
 }
 
 ClassImp(R3BEventManager)
