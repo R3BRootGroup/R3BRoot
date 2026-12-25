@@ -17,21 +17,20 @@
 // -----    Created 30/11/19  by J.L. Rodriguez-Sanchez    -----
 // -------------------------------------------------------------
 
-#ifndef R3BMusicCal2Hit_H
-#define R3BMusicCal2Hit_H
+#pragma once
 
-#include "FairTask.h"
-#include "R3BMusicHitData.h"
-#include "TH1F.h"
-#include "TVectorD.h"
-#include <TRandom.h>
+#include <FairTask.h>
 
-class TClonesArray;
+#include <Rtypes.h>
+#include <TClonesArray.h>
+
+#include <memory>
+
+class R3BMusicHitData;
 class R3BMusicHitPar;
 
 class R3BMusicCal2Hit : public FairTask
 {
-
   public:
     /** Default constructor **/
     R3BMusicCal2Hit();
@@ -40,22 +39,22 @@ class R3BMusicCal2Hit : public FairTask
     R3BMusicCal2Hit(const char* name, Int_t iVerbose = 1);
 
     /** Destructor **/
-    virtual ~R3BMusicCal2Hit();
+    ~R3BMusicCal2Hit() override;
 
     /** Virtual method Exec **/
-    virtual void Exec(Option_t*);
+    void Exec(Option_t* /*option*/) override;
 
     /** Virtual method Reset **/
     virtual void Reset();
 
-    virtual void SetParContainers();
+    void SetParContainers() override;
 
     // Fair specific
     /** Virtual method Init **/
-    virtual InitStatus Init();
+    InitStatus Init() override;
 
     /** Virtual method ReInit **/
-    virtual InitStatus ReInit();
+    InitStatus ReInit() override;
 
     /** Method to select online mode **/
     void SetOnline(Bool_t option) { fOnline = option; }
@@ -65,32 +64,27 @@ class R3BMusicCal2Hit : public FairTask
 
   private:
     void SetParameter();
-    void ExecSim(int);
-
-    Int_t fNumAnodes;
-    Int_t fNumAnodesAngleFit;
-    Int_t fNumParams;
-    Float_t fZ0, fZ1, fZ2;
-    Float_t fx0_point, fy0_point, frot_ang;
-    TArrayF* CalZParams;
-    TArrayF* CalAngCorParams;
-    Int_t fStatusAnodes[8]; // Status anodes
-    Double_t fPosAnodes[8]; // Position-Z of each anode
-    TVectorD fPosZ;
-    bool fSim;
-    Bool_t fOnline; // Don't store data for online
-
-    R3BMusicHitPar* fCal_Par;      /**< Parameter container. >*/
-    TClonesArray* fMusicCalDataCA; /**< Array with Music Cal-input data. >*/
-    TClonesArray* fMusicHitDataCA; /**< Array with Music Hit-output data. >*/
 
     /** Private method MusicHitData **/
     //** Adds a MusicHitData to the detector
     R3BMusicHitData* AddHitData(Double_t theta, Double_t charge_z, Double_t ene_ave = 0., Double_t good_dt = 0.);
 
+    Int_t fNumAnodes = 8;
+    Int_t fNumParams = 2;
+    Float_t fZ0 = 0.;
+    Float_t fZ1 = 0.;
+    Float_t fZ2 = 0.;
+    Float_t fx0_point = 0.;
+    Float_t fy0_point = 0.;
+    Float_t frot_ang = 0.;
+    Bool_t fSim = false;
+    Bool_t fOnline = false; // Don't store data for online
+
+    R3BMusicHitPar* fCal_Par = nullptr;            //! Parameter container
+    TClonesArray* fMusicCalDataCA = nullptr;       //! Array with Music Cal-input data
+    std::unique_ptr<TClonesArray> fMusicHitDataCA; //! Array with Music Hit-output data
+
   public:
     // Class definition
-    ClassDef(R3BMusicCal2Hit, 1)
+    ClassDefOverride(R3BMusicCal2Hit, 2);
 };
-
-#endif

@@ -112,7 +112,7 @@ Bool_t R3BMusicReader::ReadData201911()
 
     for (UShort_t a = 0; a < nAnodesTref; a++)
     {
-        idAnodeTref = fData->MUSIC_TREFMI[a] + 7;
+        idAnodeTref = fData->MUSIC_TREFMI[a] + 8; // 9: Tref, 10: trigger
         nextTref = fData->MUSIC_TREFME[a];
         multPerAnode[idAnodeTref] = nextTref - curTref;
         for (int hit = curTref; hit < nextTref; hit++)
@@ -146,8 +146,8 @@ Bool_t R3BMusicReader::ReadData201911()
     for (UShort_t a = 0; a < nAnodesTime; a++)
     {
         // EMI and TMI give the 1-based anode number
-        UShort_t idAnodeTime = fData->MUSIC_TMI[a] - 1;
-        UShort_t idAnodeEnergy = fData->MUSIC_EMI[a] - 1;
+        UShort_t idAnodeTime = fData->MUSIC_TMI[a];
+        UShort_t idAnodeEnergy = fData->MUSIC_EMI[a];
         if (idAnodeEnergy != idAnodeTime)
             LOG(error) << "R3BMusicReader::ReadData error ! MISMATCH FOR ANODE ID IN "
                           "ENERGY #"
@@ -159,7 +159,7 @@ Bool_t R3BMusicReader::ReadData201911()
             LOG(error) << "R3BMusicReader::ReadData error ! MISMATCH FOR "
                           "MULTIPLICITY PER ANODE IN ENERGY AND TIME";
         for (int hit = curAnodeTimeStart; hit < nextAnodeTimeStart; hit++)
-        { // idAnodeEnergy from 1 to 8, so -1 to get from 0 to 7
+        { // idAnodeEnergy from 1 to 8
             new ((*fArray)[fArray->GetEntriesFast()])
                 R3BMusicMappedData(idAnodeEnergy, fData->MUSIC_Tv[hit], fData->MUSIC_Ev[hit]);
         }

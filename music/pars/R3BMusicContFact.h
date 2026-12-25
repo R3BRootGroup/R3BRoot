@@ -16,23 +16,25 @@
 // -----         Created 24/11/19  by J.L. Rodriguez-Sanchez    -----
 // ------------------------------------------------------------------
 
-#ifndef R3BMusicContFact_H
-#define R3BMusicContFact_H
+#pragma once
 
-#include "FairContFact.h"
+#include <FairContFact.h>
 
 class FairContainer;
+class FairParSet;
 
+// Factory for all the parameter containers of libR3BMusic
 class R3BMusicContFact : public FairContFact
 {
+  public:
+    R3BMusicContFact();
+    ~R3BMusicContFact() override = default;
+
+    FairParSet* createContainer(FairContainer* container) override;
+
   private:
     void setAllContainers();
 
   public:
-    R3BMusicContFact();
-    ~R3BMusicContFact() {}
-    FairParSet* createContainer(FairContainer*);
-    ClassDef(R3BMusicContFact, 0) // Factory for all R3BMUSIC parameter containers
+    ClassDefOverride(R3BMusicContFact, 0);
 };
-
-#endif /* R3BMusicContFact_H */
