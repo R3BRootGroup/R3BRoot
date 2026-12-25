@@ -38,6 +38,8 @@ add_library_with_dictionary(
     ${SRCS}
     INCLUDEDIRS
     ${CMAKE_CURRENT_SOURCE_DIR}
+    PRIVATE_INCLUDEDIRS
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common
     DEPENDENCIES
     R3BSofData
     R3BTracking)

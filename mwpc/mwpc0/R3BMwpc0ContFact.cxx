@@ -11,14 +11,14 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-#include <FairRuntimeDb.h>
-#include <TClass.h>
-#include <string>
-
+#include "R3BMwpc0ContFact.h"
 #include "R3BLogger.h"
 #include "R3BMwpc0CalPar.h"
-#include "R3BMwpc0ContFact.h"
 #include "R3BTGeoPar.h"
+
+#include <FairRuntimeDb.h>
+
+#include <string_view>
 
 static R3BMwpc0ContFact gR3BMwpc0ContFact;
 
@@ -33,30 +33,32 @@ R3BMwpc0ContFact::R3BMwpc0ContFact()
 
 void R3BMwpc0ContFact::setAllContainers()
 {
-    FairContainer* p1 = new FairContainer("mwpc0CalPar", "Mwpc0 Cal Parameters", "Mwpc0CalParContext");
-    p1->addContext("Mwpc0CalParContext");
-    containers->Add(p1);
+    const auto addContainer = [this](const char* name, const char* title, const char* context)
+    {
+        auto* container = new FairContainer(name, title, context); // owned by the list of containers
+        container->addContext(context);
+        containers->Add(container);
+    };
 
-    FairContainer* p2 = new FairContainer("Mwpc0GeoPar", "Mwpc0 geometry parameters", "GeometryParameterContext");
-    p2->addContext("GeometryParameterContext");
-    containers->Add(p2);
+    addContainer("mwpc0CalPar", "Mwpc0 Cal Parameters", "Mwpc0CalParContext");
+    addContainer("Mwpc0GeoPar", "Mwpc0 geometry parameters", "GeometryParameterContext");
 }
 
-FairParSet* R3BMwpc0ContFact::createContainer(FairContainer* c)
+FairParSet* R3BMwpc0ContFact::createContainer(FairContainer* container)
 {
-    const std::string name(c->GetName());
-    R3BLOG(info, "Create container name: " << name.c_str());
+    const std::string_view name = container->GetName();
+    R3BLOG(info, "Create container name: " << name);
 
-    FairParSet* p = nullptr;
+    const auto fullName = container->getConcatName();
     if (name == "mwpc0CalPar")
     {
-        p = new R3BMwpc0CalPar(c->getConcatName().Data(), c->GetTitle(), c->getContext());
+        return new R3BMwpc0CalPar(fullName.Data(), container->GetTitle(), container->getContext());
     }
-    else if (name == "Mwpc0GeoPar")
+    if (name == "Mwpc0GeoPar")
     {
-        p = new R3BTGeoPar(c->getConcatName().Data(), c->GetTitle(), c->getContext());
+        return new R3BTGeoPar(fullName.Data(), container->GetTitle(), container->getContext());
     }
-    return p;
+    return nullptr;
 }
 
 ClassImp(R3BMwpc0ContFact)

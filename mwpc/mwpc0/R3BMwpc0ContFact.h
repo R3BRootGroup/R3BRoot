@@ -16,18 +16,20 @@
 #include <FairContFact.h>
 
 class FairContainer;
+class FairParSet;
 
+// Factory for all the parameter containers of MWPC0
 class R3BMwpc0ContFact : public FairContFact
 {
   public:
     R3BMwpc0ContFact();
-    virtual ~R3BMwpc0ContFact() = default;
+    ~R3BMwpc0ContFact() override = default;
 
-    FairParSet* createContainer(FairContainer*) override;
+    FairParSet* createContainer(FairContainer* container) override;
 
   private:
     void setAllContainers();
 
   public:
-    ClassDefOverride(R3BMwpc0ContFact, 0); // NOLINT
+    ClassDefOverride(R3BMwpc0ContFact, 0);
 };

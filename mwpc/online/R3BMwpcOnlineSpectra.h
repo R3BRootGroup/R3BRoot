@@ -20,18 +20,21 @@
 #pragma once
 
 #include <FairTask.h>
-#include <TCanvas.h>
-#include <TH1.h>
-#include <TH2F.h>
-#include <TMath.h>
-#include <array>
-#include <cstdlib>
-#include <fstream>
-#include <iostream>
-#include <sstream>
 
-class TClonesArray;
+#include <Rtypes.h>
+#include <TString.h>
+
+#include <array>
+#include <vector>
+
 class R3BEventHeader;
+class TCanvas;
+class TClonesArray;
+class TH1;
+class TH1F;
+class TH1I;
+class TH2F;
+class TH2I;
 
 /**
  * This tasks reads MWPC data and plots online histograms
@@ -52,13 +55,13 @@ class R3BMwpcOnlineSpectra : public FairTask
      * @param iVerbose a verbosity level.
      * @param namedet a name of the detector.
      */
-    R3BMwpcOnlineSpectra(const TString& name, Int_t iVerbose = 1, const TString& namedet = "Mwpc0");
+    explicit R3BMwpcOnlineSpectra(const TString& name, Int_t iVerbose = 1, const TString& namedet = "Mwpc0");
 
     /**
      * Destructor.
      * Frees the memory used by the object.
      */
-    virtual ~R3BMwpcOnlineSpectra() = default;
+    ~R3BMwpcOnlineSpectra() override = default;
 
     /**
      * Method for task initialization.
@@ -97,47 +100,58 @@ class R3BMwpcOnlineSpectra : public FairTask
      * Method for setting the trigger value.
      * @param trigger 1 - physics
      */
-    inline void SetTrigger(int trigger) { fTrigger = trigger; }
-    inline void SetTpat(int tpat1, int tpat2)
+    void SetTrigger(int trigger) { fTrigger = trigger; }
+
+    /**
+     * Method for setting the range of accepted tpat values.
+     */
+    void SetTpat(int tpat1, int tpat2)
     {
         fTpat1 = tpat1;
         fTpat2 = tpat2;
     }
 
   private:
-    TClonesArray* fMapItemsMwpc = nullptr;
-    TClonesArray* fCalItemsMwpc = nullptr;
-    TClonesArray* fHitItemsMwpc = nullptr;
+    void CreateMappedHistos();
+    void CreateCalHistos();
+    void CreateHitHistos();
 
-    R3BEventHeader* header = nullptr;
-    unsigned long long fNEvents = 0;
+    /** Checks the trigger and tpat of the event **/
+    [[nodiscard]] bool IsGoodEvent() const;
+
+    TClonesArray* fMapItemsMwpc = nullptr; //! Array with mapped items
+    TClonesArray* fCalItemsMwpc = nullptr; //! Array with cal items
+    TClonesArray* fHitItemsMwpc = nullptr; //! Array with hit items
+    R3BEventHeader* fHeader = nullptr;     //! Event header
+
+    ULong64_t fNEvents = 0;
     TString fNameDet;
     int fTrigger = -1;
-    int fTpat1 = -1, fTpat2 = -1;
+    int fTpat1 = -1;
+    int fTpat2 = -1;
 
-    // Canvas
-    TCanvas* cMwpc_nPads;
-    TCanvas* cMwpcMap;
-    TCanvas *cMWPCCal, *cMWPCCal2D;
-    TCanvas* chitx;
-    TCanvas* chity;
-    TCanvas* chitxy;
+    // Canvases and histograms are owned by ROOT
+    std::vector<TCanvas*> fMapCanvas; //!
+    std::vector<TCanvas*> fCalCanvas; //!
+    std::vector<TCanvas*> fHitCanvas; //!
+    std::vector<TH1*> fHistos;        //! All the histograms
 
-    // Histograms for Mapped data
-    TH1I* fh1_mwpc_map_nPads[3];
-    TH2I* fh2_mwpc_map_q[3];
+    // Histograms for Mapped data, one per plane: Xdown, Xup and Y
+    std::array<TH1I*, 3> fh1_mwpc_map_nPads{}; //!
+    std::array<TH2I*, 3> fh2_mwpc_map_q{};     //!
 
     // Histograms for Cal data
-    TH2F* fh2_mwpc_cal;
-    TH1F* fh1_mwpc_cal[2];
-    TH2F* fh2_mwpc_xq;
-    TH2F* fh2_mwpc_yq;
+    TH1F* fh1_mwpc_calx = nullptr; //!
+    TH1F* fh1_mwpc_caly = nullptr; //!
+    TH2F* fh2_mwpc_cal = nullptr;  //!
+    TH2F* fh2_mwpc_xq = nullptr;   //!
+    TH2F* fh2_mwpc_yq = nullptr;   //!
 
     // Histograms for Hit data
-    TH1F* fh1_Xpos;
-    TH1F* fh1_Ypos;
-    TH2F* fh2_XYpos;
+    TH1F* fh1_Xpos = nullptr;  //!
+    TH1F* fh1_Ypos = nullptr;  //!
+    TH2F* fh2_XYpos = nullptr; //!
 
   public:
-    ClassDefOverride(R3BMwpcOnlineSpectra, 1); // NOLINT
+    ClassDefOverride(R3BMwpcOnlineSpectra, 2);
 };

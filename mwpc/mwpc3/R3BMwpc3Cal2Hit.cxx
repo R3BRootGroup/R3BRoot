@@ -14,32 +14,120 @@
 // ----------------------------------------------------------------------
 // -----                        R3BMwpc3Cal2Hit                     -----
 // -----             Created 14/10/19 by G. García Jiménez          -----
-// -----             by modifying J.L classes for MWPC3             -----
+// -----     by modifying J.L. Rodriguez-Sanchez classes for MWPC3  -----
 // -----               s455 method 17/06/22 by Antia GG             -----
 // ----------------------------------------------------------------------
 
-#include <TClonesArray.h>
-#include <TF1.h>
-#include <TGraph.h>
-#include <TMath.h>
-
-// Fair headers
-#include "FairLogger.h"
-#include "FairRootManager.h"
-#include "FairRunAna.h"
-#include "FairRuntimeDb.h"
-
 // MWPC headers
+#include "R3BMwpc3Cal2Hit.h"
 #include "R3BEventHeader.h"
 #include "R3BLogger.h"
-#include "R3BMwpc3Cal2Hit.h"
 #include "R3BMwpcCalData.h"
+#include "R3BMwpcGeometry.h"
 #include "R3BMwpcHitData.h"
+#include "R3BMwpcPlane.h"
+#include "R3BSofTofWHitData.h"
 
-bool compare(pair<int, int> p1, pair<int, int> p2) { return p1.second < p2.second; }
+// Fair headers
+#include <FairRootManager.h>
+
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <utility>
+
+using namespace R3B::Mwpc;
+
+namespace
+{
+    constexpr auto Geo = Mwpc3;
+
+    struct Planes
+    {
+        Plane<double> x{ Geo.nbPadsX };
+        Plane<double> y{ Geo.nbPadsY };
+    };
+
+    Planes ReadCalData(const TClonesArray& items)
+    {
+        Planes planes;
+        for (Int_t i = 0; i < items.GetEntriesFast(); i++)
+        {
+            const auto* calData = dynamic_cast<const R3BMwpcCalData*>(items.At(i));
+            if (!calData)
+            {
+                continue;
+            }
+            const auto pad = static_cast<Int_t>(calData->GetPad()) - 1;
+            if (calData->GetPlane() == PlaneX)
+            {
+                planes.x.SetCharge(pad, calData->GetQ());
+            }
+            else if (calData->GetPlane() == PlaneY)
+            {
+                planes.y.SetCharge(pad, calData->GetQ());
+            }
+        }
+        return planes;
+    }
+
+    using PadCharge = std::pair<int, int>; // pad (0-based) and charge
+
+    // Pad with the maximum charge and charges of the previous and next pads with signal
+    struct Cluster
+    {
+        int padmax = 0;
+        int qmax = 0;
+        int qprevious = 0;
+        int qnext = 0;
+
+        [[nodiscard]] bool IsGood(int nbPads) const
+        {
+            return padmax > 0 && padmax + 1 < nbPads && qmax > 0 && qprevious > 0 && qnext > 0;
+        }
+    };
+
+    // Looks for clusters of three pads around the maximum charge. The three pads are removed to find
+    // the next cluster. The pads have to be sorted by number
+    std::vector<Cluster> FindClusters(std::vector<PadCharge> pads)
+    {
+        const auto findMax = [&pads]
+        {
+            return std::max_element(
+                pads.begin(), pads.end(), [](const auto& lhs, const auto& rhs) { return lhs.second < rhs.second; });
+        };
+
+        std::vector<Cluster> clusters;
+        const auto threshold = std::max(0.2 * findMax()->second, 500.);
+        while (pads.size() > 3)
+        {
+            const auto max = findMax();
+            if (max->second <= threshold)
+            {
+                break;
+            }
+
+            auto first = max;
+            auto last = std::next(max);
+            Cluster cluster{ max->first, max->second };
+            if (max != pads.begin())
+            {
+                first = std::prev(max);
+                cluster.qprevious = first->second;
+            }
+            if (last != pads.end())
+            {
+                cluster.qnext = last->second;
+                ++last;
+            }
+            clusters.push_back(cluster);
+            pads.erase(first, last);
+        }
+        return clusters;
+    }
+} // namespace
 
 /* ---- R3BMwpc3Cal2Hit: Default Constructor ---- */
-
 R3BMwpc3Cal2Hit::R3BMwpc3Cal2Hit()
     : R3BMwpc3Cal2Hit("R3BMwpc3Cal2Hit", 1)
 {
@@ -48,78 +136,68 @@ R3BMwpc3Cal2Hit::R3BMwpc3Cal2Hit()
 /* ---- R3BMwpc3Cal2Hit: Standard Constructor ---- */
 R3BMwpc3Cal2Hit::R3BMwpc3Cal2Hit(const char* name, Int_t iVerbose)
     : FairTask(name, iVerbose)
-    , fMwpcCalDataCA(NULL)
-    , fMwpcHitDataCA(NULL)
-    , fTofWallHitDataCA(NULL)
-    , fwy(5.000)
-    , fwx(3.125)
-    , fSizeX(900.0)
-    , fSizeY(600.0) // in mm
-    , fOnline(kFALSE)
-    , fTofWallMatching(kFALSE)
-    , fExpId(0)
 {
 }
 
-/* ---- Virtual R3BMwpc3Cal2Hit: Destructor ---- */
-R3BMwpc3Cal2Hit::~R3BMwpc3Cal2Hit()
-{
-    R3BLOG(debug1, "Destructor");
-    if (fMwpcHitDataCA)
-        delete fMwpcHitDataCA;
-}
+/* ---- R3BMwpc3Cal2Hit: Destructor ---- */
+R3BMwpc3Cal2Hit::~R3BMwpc3Cal2Hit() = default;
 
 /* ---- Public method Init   ---- */
 InitStatus R3BMwpc3Cal2Hit::Init()
 {
     R3BLOG(info, "");
     // INPUT DATA
-    FairRootManager* rootManager = FairRootManager::Instance();
+    auto* rootManager = FairRootManager::Instance();
     if (!rootManager)
     {
         R3BLOG(fatal, "FairRootManager not found");
         return kFATAL;
     }
 
-    header = (R3BEventHeader*)rootManager->GetObject("EventHeader.");
-    if (!header)
-        header = (R3BEventHeader*)rootManager->GetObject("R3BEventHeader");
+    fHeader = dynamic_cast<R3BEventHeader*>(rootManager->GetObject("EventHeader."));
+    if (!fHeader)
+    {
+        fHeader = dynamic_cast<R3BEventHeader*>(rootManager->GetObject("R3BEventHeader"));
+    }
+    R3BLOG_IF(warn, !fHeader, "EventHeader. not found");
 
-    fMwpcCalDataCA = (TClonesArray*)rootManager->GetObject("Mwpc3CalData");
+    fMwpcCalDataCA = dynamic_cast<TClonesArray*>(rootManager->GetObject("Mwpc3CalData"));
     if (!fMwpcCalDataCA)
     {
-        R3BLOG(fatal, "Mwpc1CalData not found");
+        R3BLOG(fatal, "Mwpc3CalData not found");
         return kFATAL;
     }
 
-    fTofWallHitDataCA = (TClonesArray*)rootManager->GetObject("TofWHitData");
-    if (!fTofWallHitDataCA)
-    {
-        fTofWallMatching = kFALSE;
-    }
-    else
-        fTofWallMatching = kTRUE;
+    fTofWallHitDataCA = dynamic_cast<TClonesArray*>(rootManager->GetObject("TofWHitData"));
+    fTofWallMatching = (fTofWallHitDataCA != nullptr);
 
     // OUTPUT DATA
     // Hit data
-    fMwpcHitDataCA = new TClonesArray("R3BMwpcHitData");
-    rootManager->Register("Mwpc3HitData", "MWPC3 Hit", fMwpcHitDataCA, !fOnline);
-    fMwpcHitDataCA->Clear();
+    fMwpcHitDataCA = std::make_unique<TClonesArray>("R3BMwpcHitData");
+    rootManager->Register("Mwpc3HitData", "MWPC3 Hit", fMwpcHitDataCA.get(), !fOnline);
     return kSUCCESS;
 }
 
 /* ----   Public method ReInit   ---- */
 InitStatus R3BMwpc3Cal2Hit::ReInit() { return kSUCCESS; }
 
-bool sortPairs(const pair<Double_t, Int_t>& x, const pair<Double_t, Int_t>& y) { return x.first > y.first; }
-
 /* ----   Public method Execution   ---- */
-void R3BMwpc3Cal2Hit::Exec(Option_t* option)
+void R3BMwpc3Cal2Hit::Exec(Option_t* /*option*/)
 {
+    // Reset entries in the output array
+    Reset();
+
+    if (fTofWallMatching)
+    {
+        ReconstructHitWithTofWallMatching();
+        return;
+    }
+
     // At the moment we will use the expid to select the reconstruction
     // this should be changed in the future because expid is not necessary
-    int expid = fExpId != 0 ? fExpId : header->GetExpId();
-    if (expid == 455)
+    const auto headerExpId = fHeader ? fHeader->GetExpId() : 0;
+    const auto expId = fExpId != 0 ? fExpId : headerExpId;
+    if (expId == 455)
     {
         S455();
     }
@@ -127,537 +205,160 @@ void R3BMwpc3Cal2Hit::Exec(Option_t* option)
     {
         S467();
     }
-
-    return;
 }
 
 // -----   Private method s467       --------------------------------------------
 void R3BMwpc3Cal2Hit::S467()
 {
-    // Reset entries in output arrays, local arrays
-    Reset();
+    // Reading the Input -- Cal Data --
+    const auto [planeX, planeY] = ReadCalData(*fMwpcCalDataCA);
 
-    if (fTofWallMatching)
+    // Add Hit data ----
+    const auto isGood = [](const auto& plane) { return plane.GetPadMax() > 0 && !plane.IsLastPad(); };
+    if (isGood(planeX) && isGood(planeY))
     {
-        ReconstructHitWithTofWallMatching();
+        // The position is NaN if the neighbours of the pad with the maximum charge have no charge
+        AddHitData(GetPositionX(Geo, planeX.GetPadMax(), GetOffset(planeX, Geo.padWidthX)),
+                   GetPositionY(Geo, planeY.GetPadMax(), GetOffset(planeY, Geo.padWidthY)));
     }
-    else
-    {
-        // Reading the Input -- Cal Data --
-        Int_t nHits = fMwpcCalDataCA->GetEntriesFast();
-        if (nHits == 0)
-            return;
-
-        // Data from cal level
-        Int_t planeId = 0;
-        Int_t padId = 0;
-        Int_t padmx = -1, padmy = -1;
-        Double_t q = 0., qmx = 0., qmy = 0., qleft = 0., qright = 0., qdown = 0., qup = 0.;
-        Double_t x = NAN, y = NAN;
-
-        vector<double> vQX, vQY;
-        vector<int> vStripX, vStripY;
-        vQX.clear();
-        vQY.clear();
-        vStripX.clear();
-        vStripY.clear();
-
-        for (Int_t i = 0; i < Mw3PadsX; i++)
-            fx[i] = 0;
-        for (Int_t i = 0; i < Mw3PadsY; i++)
-            fy[i] = 0;
-
-        for (Int_t i = 0; i < nHits; i++)
-        {
-            auto calData = dynamic_cast<R3BMwpcCalData*>(fMwpcCalDataCA->At(i));
-            planeId = calData->GetPlane();
-            padId = calData->GetPad() - 1;
-            q = calData->GetQ();
-            if (planeId == 1)
-            {
-                fx[padId] = q;
-                vQX.push_back(q);
-                vStripX.push_back(padId);
-            }
-            else
-            {
-                fy[padId] = q;
-                vQY.push_back(q);
-                vStripY.push_back(padId);
-            }
-
-            if (q > qmx && planeId == 1)
-            {
-                qmx = q;
-                padmx = padId;
-            }
-            if (q > qmy && planeId == 3)
-            {
-                qmy = q;
-                padmy = padId;
-            }
-        }
-        // Add Hit data ----
-        if (padmx > 0 && padmy > 0 && padmx + 1 < Mw3PadsX && padmy + 1 < Mw3PadsY && qmx > 0 && qmy > 0)
-        {
-            // Obtain position X ----
-            qleft = (Double_t)fx[padmx - 1];
-            qright = (Double_t)fx[padmx + 1];
-            // std::cout<<qleft<<" "<<qright<<std::endl;
-            if (qleft > 0 && qright > 0)
-                x = GetPositionX(qmx, padmx, qleft, qright);
-            // x = FittedHyperbolicSecant("X",vQX,vStripX,qmx,padmx);
-
-            // Obtain position Y ----
-            qdown = fy[padmy - 1];
-            qup = fy[padmy + 1];
-            // if(padmy==64) std::cout << padmy << " " << qmy << " " << qdown << " " << qup << std::endl;
-            // if(padmy==63) std::cout << padmy << " " << qmy << " " << qdown << " " << qup << std::endl;
-            if (qdown > 0 && qup > 0)
-                y = GetPositionY(qmy, padmy, qdown, qup);
-            // y = FittedHyperbolicSecant("Y",vQY,vStripY,qmy,padmy);
-
-            AddHitData(x, y);
-        }
-    }
-    return;
 }
 
 // -----   Private method s455       --------------------------------------------
 void R3BMwpc3Cal2Hit::S455()
 {
-    // Reset entries in output arrays, local arrays
-    Reset();
+    constexpr double NotFound = -1000.;
+    constexpr double MinCharge = 10.;
 
-    if (fTofWallMatching)
-        ReconstructHitWithTofWallMatching();
-
-    else
+    // Reading the Input -- Cal Data --
+    auto [planeX, planeY] = ReadCalData(*fMwpcCalDataCA);
+    if (planeX.IsEmpty() || planeY.IsEmpty())
     {
-        // Reading the Input -- Cal Data --
-        Int_t nHits = fMwpcCalDataCA->GetEntriesFast();
-
-        Int_t planeId = 0;
-        Int_t padId = 0;
-        Double_t q = 0;
-        Int_t padmx1 = -1, padmy1 = -1, padmx2 = -1, padmy2 = -1;
-        Double_t qmx1 = 0., qmy1 = 0., qleft1 = 0., qright1 = 0., qdown1 = 0., qup1 = 0.;
-        Double_t qmx2 = 0., qmy2 = 0., qleft2 = 0., qright2 = 0., qdown2 = 0., qup2 = 0.;
-        Double_t x1 = 0., y1 = 0., x2 = 0., y2 = 0.;
-        Int_t nx = 0, ny = 0;
-
-        vector<pair<Double_t, Int_t>> QpadX, QpadY;
-        QpadX.clear();
-        QpadY.clear();
-        Bool_t xexists = false;
-        Bool_t yexists = false;
-        // Double_t fx[Mw3PadsX], fy[Mw3PadsY];
-
-        for (Int_t i = 0; i < Mw3PadsX; i++)
-            fx[i] = 0;
-        for (Int_t i = 0; i < Mw3PadsY; i++)
-            fy[i] = 0;
-        for (Int_t i = 0; i < nHits; i++)
-        {
-            auto calData = dynamic_cast<R3BMwpcCalData*>(fMwpcCalDataCA->At(i));
-            planeId = calData->GetPlane();
-            padId = calData->GetPad() - 1;
-            q = calData->GetQ();
-            // cout << "i = " << i << ", q = " << q << ", padId = " << padId << ", planeId = " << planeId << endl;
-            pair<Double_t, Int_t> hit_pair = make_pair(q, padId);
-            if (planeId == 1)
-            {
-                fx[padId] = q;
-                QpadX.push_back(hit_pair);
-                xexists = true;
-                nx = nx + 1;
-            }
-            else
-            {
-                fy[padId] = q;
-                QpadY.push_back(hit_pair);
-                yexists = true;
-                ny = ny + 1;
-            }
-        }
-
-        if (xexists == true && yexists == true)
-        {
-            sort(QpadX.begin(), QpadX.end(), sortPairs); // el vector se ordena por el primer elemento de cada par
-            qmx1 = QpadX[0].first;
-            padmx1 = QpadX[0].second;
-            // cout << "qmx1 = " << qmx1 << ", padmx1 = " << padmx1 << endl;
-
-            sort(QpadY.begin(), QpadY.end(), sortPairs);
-            qmy1 = QpadY[0].first;
-            padmy1 = QpadY[0].second;
-            // cout << "qmy1 = " << qmy1 << ", padmy1 = " << padmy1 << endl;
-
-            if (padmx1 + 1 < Mw3PadsX && padmy1 + 1 < Mw3PadsY)
-            {
-                // Obtain position X for 1st charge----
-                qleft1 = fx[padmx1 - 1];
-                qright1 = fx[padmx1 + 1];
-                if (qmx1 > 10 && qleft1 > 0 && qright1 > 0)
-                {
-                    x1 = GetPositionX(qmx1, padmx1, qleft1, qright1);
-                }
-                else
-                    x1 = -1000.;
-
-                // Obtain position Y for 1st charge ----
-                qdown1 = fy[padmy1 - 1];
-                qup1 = fy[padmy1 + 1];
-                if (qmy1 > 10 && qdown1 > 0 && qup1 > 0)
-                {
-                    y1 = GetPositionY(qmy1, padmy1, qdown1, qup1);
-                }
-                else
-                    y1 = -1000.;
-
-                // if (x1!=0 && y1!=0){
-                AddHitData(x1, y1);
-                //}
-            }
-
-            for (Int_t i = 0; i < nx; i++)
-            {
-                if (QpadX[i].second == padmx1 - 3 || QpadX[i].second == padmx1 - 2 || QpadX[i].second == padmx1 - 1 ||
-                    QpadX[i].second == padmx1 || QpadX[i].second == padmx1 + 1 || QpadX[i].second == padmx1 + 2 ||
-                    QpadX[i].second == padmx1 + 3)
-                {
-                    QpadX[i].first = 0.;
-                }
-            }
-            for (Int_t i = 0; i < ny; i++)
-            {
-                if (QpadY[i].second == padmy1 - 3 || QpadY[i].second == padmy1 - 2 || QpadY[i].second == padmy1 - 1 ||
-                    QpadY[i].second == padmy1 || QpadY[i].second == padmy1 + 1 || QpadY[i].second == padmy1 + 2 ||
-                    QpadY[i].second == padmy1 + 3)
-                {
-                    QpadY[i].first = 0.;
-                }
-            }
-            sort(QpadX.begin(), QpadX.end(), sortPairs);
-            qmx2 = QpadX[0].first;
-            padmx2 = QpadX[0].second;
-            // cout << "qmx2 = " << qmx2 << ", padmx2 = " << padmx2 << endl;
-
-            sort(QpadY.begin(), QpadY.end(), sortPairs);
-            qmy2 = QpadY[0].first;
-            padmy2 = QpadY[0].second;
-            // cout << "qmy2 = " << qmy2 << ", padmy2 = " << padmy2 << endl;
-
-            if (padmx2 + 1 < Mw3PadsX && padmy2 + 1 < Mw3PadsY)
-            {
-                // Obtain position X for 2nd charge----
-                qleft2 = fx[padmx2 - 1];
-                qright2 = fx[padmx2 + 1];
-                if (qmx2 > 10 && qleft2 > 0 && qright2 > 0)
-                {
-                    x2 = GetPositionX(qmx2, padmx2, qleft2, qright2);
-                }
-                else
-                    x2 = -1000;
-
-                // Obtain position Y for 2nd charge ----
-                qdown2 = fy[padmy2 - 1];
-                qup2 = fy[padmy2 + 1];
-                if (qmy2 > 10 && qdown2 > 0 && qup2 > 0)
-                {
-                    y2 = GetPositionY(qmy2, padmy2, qdown2, qup2);
-                }
-                else
-                    y2 = -1000.;
-                // if (x2!=0 && y2!=0){
-                AddHitData(x2, y2);
-                //}
-            }
-
-        } // Condition if (xexists == true && yexists == true)
+        return;
     }
 
-    return;
-}
-
-/* ---- Fitted Hyperbolic Secant ---- */
-Double_t R3BMwpc3Cal2Hit::FittedHyperbolicSecant(string XorY,
-                                                 vector<double> vQ,
-                                                 vector<int> vStrip,
-                                                 int Qmax,
-                                                 int StripMax)
-{
-    Double_t pos = -1000;
-    static TF1* f = new TF1("sechs", "[0]/(cosh(TMath::Pi()*(x-[1])/[2])*cosh(TMath::Pi()*(x-[1])/[2]))", 1, 300);
-
-    double StartingPoint = StripMax;
-
-    f->SetParameters(Qmax, StartingPoint, 2.5);
-    f->SetParLimits(0, 0.2 * Qmax, 1.2 * Qmax);
-
-    static vector<double> y;
-    static vector<double> q;
-    y.clear();
-    q.clear();
-    double final_size = 0;
-    unsigned int sizeQ = vQ.size();
-
-    for (unsigned int i = 0; i < sizeQ; i++)
+    const auto addFragment = [this](const auto& x, const auto& y)
     {
-        if (vQ[i] > Qmax * 0.05)
+        if (x.IsLastPad() || y.IsLastPad())
         {
-            q.push_back(vQ[i]);
-            y.push_back(vStrip[i]);
-            final_size++;
+            return;
         }
-    }
+        const auto isGood = [](const auto& plane) { return plane.GetMax() > MinCharge && plane.HasNeighbours(); };
+        AddHitData(isGood(x) ? GetPositionX(Geo, x.GetPadMax(), GetOffset(x, Geo.padWidthX)) : NotFound,
+                   isGood(y) ? GetPositionY(Geo, y.GetPadMax(), GetOffset(y, Geo.padWidthY)) : NotFound);
+    };
 
-    if (final_size < 3)
-        return -1000;
+    // First fragment
+    planeX.FindMax();
+    planeY.FindMax();
+    addFragment(planeX, planeY);
 
-    TGraph* g = new TGraph(q.size(), &y[0], &q[0]);
-    g->Fit(f, "QN0");
-    delete g;
-    Double_t pospad = f->GetParameter(1);
-
-    if (XorY == "Y")
-        pos = pospad * fwy - fSizeY / 2 + fwy / 2;
-    if (XorY == "X")
-        pos = -(pospad * fwx - fSizeX / 2 + fwx / 2);
-
-    return pos;
+    // Second fragment
+    planeX.FindNextMax();
+    planeY.FindNextMax();
+    addFragment(planeX, planeY);
 }
 
 /* ---- Identifying cluster and matching good hits using the tofwall information ---- */
 void R3BMwpc3Cal2Hit::ReconstructHitWithTofWallMatching()
 {
     // Getting Position information from tof wall
-    Int_t twHits = fTofWallHitDataCA->GetEntriesFast();
-    if (twHits == 0)
+    std::vector<double> twX;
+    std::vector<double> twY;
+    for (Int_t i = 0; i < fTofWallHitDataCA->GetEntriesFast(); i++)
+    {
+        if (const auto* twHitData = dynamic_cast<const R3BSofTofWHitData*>(fTofWallHitDataCA->At(i)))
+        {
+            twX.push_back(twHitData->GetX());
+            twY.push_back(twHitData->GetY());
+        }
+    }
+    if (twX.empty())
     {
         return;
-    }
-
-    vector<double> twX;
-    vector<double> twY;
-    twX.clear();
-    twY.clear();
-    for (Int_t i = 0; i < twHits; i++)
-    {
-        auto twHitData = dynamic_cast<R3BSofTofWHitData*>(fTofWallHitDataCA->At(i));
-        twX.push_back(twHitData->GetX());
-        twY.push_back(twHitData->GetY());
     }
 
     // Getting Position information from mwpc3
-    Int_t nHits = fMwpcCalDataCA->GetEntriesFast();
-    if (nHits == 0)
-        return;
-    // Data from cal level
-    Int_t planeId;
-    Int_t padId;
-    Int_t q;
-    /*fQX.clear();
-    fQY.clear();
-    fPadX.clear();
-    fPadY.clear();*/
-    fPairX.clear();
-    fPairY.clear();
-    fPairX.reserve(100);
-    fPairY.reserve(100);
-    fClusterX.clear();
-    fClusterY.clear();
-
-    for (Int_t i = 0; i < nHits; i++)
+    std::vector<PadCharge> padsX;
+    std::vector<PadCharge> padsY;
+    for (Int_t i = 0; i < fMwpcCalDataCA->GetEntriesFast(); i++)
     {
-        auto calData = dynamic_cast<R3BMwpcCalData*>(fMwpcCalDataCA->At(i));
-        planeId = calData->GetPlane();
-        padId = calData->GetPad() - 1;
-        q = calData->GetQ();
-        pair<Int_t, Int_t> hit_pair = make_pair(padId, q);
-        if (planeId == 1)
+        const auto* calData = dynamic_cast<const R3BMwpcCalData*>(fMwpcCalDataCA->At(i));
+        if (!calData)
         {
-            fPairX.push_back(hit_pair);
-            // fQX.push_back(q);
-            // fPadX.push_back(padId);
+            continue;
         }
-        if (planeId == 3)
+        const PadCharge pad{ static_cast<int>(calData->GetPad()) - 1, static_cast<int>(calData->GetQ()) };
+        if (calData->GetPlane() == PlaneX)
         {
-            fPairY.push_back(hit_pair);
-            // fQY.push_back(q);
-            // fPadY.push_back(padId);
+            padsX.push_back(pad);
+        }
+        else if (calData->GetPlane() == PlaneY)
+        {
+            padsY.push_back(pad);
         }
     }
-    if (fPairX.size() == 0 || fPairY.size() == 0)
+    if (padsX.empty() || padsY.empty())
     {
         return;
     }
 
-    // sorting fPair with increasing pad number;
-    sort(fPairX.begin(), fPairX.end());
-    sort(fPairY.begin(), fPairY.end());
+    // sorting with increasing pad number
+    std::sort(padsX.begin(), padsX.end());
+    std::sort(padsY.begin(), padsY.end());
 
-    fThresholdX = max(0.2 * GetChargeMax(fPairX), 500.);
-    fThresholdY = max(0.2 * GetChargeMax(fPairY), 500.);
-
-    while (GetChargeMax(fPairX) > fThresholdX && fPairX.size() > 3)
+    std::vector<double> xpos;
+    for (const auto& cluster : FindClusters(padsX))
     {
-        fClusterX.push_back(FindCluster(fPairX));
-    }
-    while (GetChargeMax(fPairY) > fThresholdY && fPairY.size() > 3)
-    {
-        fClusterY.push_back(FindCluster(fPairY));
-    }
-
-    if (fClusterX.size() == 0 || fClusterY.size() == 0)
-    {
-        return;
-    }
-
-    vector<double> Xpos;
-    for (unsigned int i = 0; i < fClusterX.size(); i++)
-    {
-        vector<pair<int, int>> hit;
-        hit = fClusterX[i];
-        double x;
-        int qleft = hit[0].second;
-        int qmax = hit[1].second;
-        int padmax = hit[1].first;
-        int qright = hit[2].second;
-        if (padmax > 0 && padmax + 1 < Mw3PadsX && qmax > 0 && qleft > 0 && qright > 0)
+        if (cluster.IsGood(Geo.nbPadsX))
         {
-            x = GetPositionX(qmax, padmax, qleft, qright);
-            Xpos.push_back(x);
+            const auto offset = GetOffset(cluster.qmax, cluster.qprevious, cluster.qnext, Geo.padWidthX);
+            xpos.push_back(GetPositionX(Geo, cluster.padmax, offset));
         }
     }
 
-    vector<double> Ypos;
-    for (unsigned int i = 0; i < fClusterY.size(); i++)
+    std::vector<double> ypos;
+    for (const auto& cluster : FindClusters(padsY))
     {
-        vector<pair<int, int>> hit;
-        hit = fClusterY[i];
-        double y;
-        int qdown = hit[0].second;
-        int qmax = hit[1].second;
-        int padmax = hit[1].first;
-        int qup = hit[2].second;
-        if (padmax > 0 && padmax + 1 < Mw3PadsY && qmax > 0 && qdown > 0 && qup > 0)
+        if (cluster.IsGood(Geo.nbPadsY))
         {
-            y = GetPositionY(qmax, padmax, qdown, qup);
-            Ypos.push_back(y);
+            const auto offset = GetOffset(cluster.qmax, cluster.qprevious, cluster.qnext, Geo.padWidthY);
+            ypos.push_back(GetPositionY(Geo, cluster.padmax, offset));
         }
     }
 
-    if (Xpos.size() == 0 || Ypos.size() == 0)
-    {
-        return;
-    }
-
-    if (twX.size() == twY.size())
-    {
-        TofWallMatching(twX, twY, Xpos, Ypos);
-    }
-    return;
+    TofWallMatching(twX, twY, xpos, ypos);
 }
 
 /* ---- Matching position with the tofwall ---- */
-void R3BMwpc3Cal2Hit::TofWallMatching(vector<double> twx,
-                                      vector<double> twy,
-                                      vector<double> mwpcx,
-                                      vector<double> mwpcy)
+void R3BMwpc3Cal2Hit::TofWallMatching(const std::vector<double>& twx,
+                                      const std::vector<double>& twy,
+                                      const std::vector<double>& mwpcx,
+                                      const std::vector<double>& mwpcy)
 {
-    vector<double> good_posx;
-    vector<double> good_posy;
-    for (unsigned int i = 0; i < twx.size(); i++)
+    // Maximum distances between the tofwall and the mwpc (mm)
+    constexpr double maxDistanceX = 12.5;
+    constexpr double maxDistanceY = 10.;
+
+    const auto findMatches = [](const std::vector<double>& tofwall, const std::vector<double>& mwpc, double maxDistance)
     {
-        double tofx = twx[i];
-        double tofy = twy[i];
-        for (unsigned int k = 0; k < mwpcx.size(); k++)
+        std::vector<double> matches;
+        for (const auto tofpos : tofwall)
         {
-            double posx = mwpcx[k];
-            if (abs(posx - tofx) < 12.5)
-            {
-                good_posx.push_back(posx);
-            }
+            std::copy_if(mwpc.begin(),
+                         mwpc.end(),
+                         std::back_inserter(matches),
+                         [&](double pos) { return std::abs(pos - tofpos) < maxDistance; });
         }
-        for (unsigned int p = 0; p < mwpcy.size(); p++)
-        {
-            double posy = mwpcy[p];
-            if (abs(posy - tofy) < 10)
-            {
-                good_posy.push_back(posy);
-            }
-        }
-    }
-    if (good_posx.size() == 2 && good_posy.size() == 2)
+        return matches;
+    };
+
+    const auto xpos = findMatches(twx, mwpcx, maxDistanceX);
+    const auto ypos = findMatches(twy, mwpcy, maxDistanceY);
+    if (xpos.size() == 2 && ypos.size() == 2)
     {
-        for (unsigned int i = 0; i < good_posx.size(); i++)
-        {
-            AddHitData(good_posx[i], good_posy[i]);
-        }
+        AddHitData(xpos[0], ypos[0]);
+        AddHitData(xpos[1], ypos[1]);
     }
-
-    return;
-}
-
-/* ---- Getting a cluster of three pairs (pad,charge) around the maximum charge found ---- */
-/* ---- The three points are then removed from the original fPair to find the next cluster ---- */
-vector<pair<int, int>> R3BMwpc3Cal2Hit::FindCluster(vector<pair<int, int>>& p1)
-{
-    vector<pair<int, int>> hit;
-    hit.clear();
-    pair<int, int> couple;
-
-    const auto pelt = max_element(p1.begin(), p1.end(), compare);
-    int padmax = pelt->first;
-    int qmax = pelt->second;
-    int imax = distance(p1.begin(), pelt);
-
-    couple = { p1[imax - 1].first, p1[imax - 1].second };
-    // cout << "pad= " << p1[imax-1].first << " / Q= " << p1[imax-1].second << endl;
-    hit.push_back(couple);
-    couple = { p1[imax].first, p1[imax].second };
-    // cout << "pad= " << p1[imax].first << " / Q= " << p1[imax].second << endl;
-    hit.push_back(couple);
-    couple = { p1[imax + 1].first, p1[imax + 1].second };
-    // cout << "pad= " << p1[imax+1].first << " / Q= " << p1[imax+1].second << endl;
-    hit.push_back(couple);
-
-    // Removing those three points from fPair
-    p1.erase(p1.begin() + imax - 1, p1.begin() + imax);
-    p1.erase(p1.begin() + imax - 1, p1.begin() + imax);
-    p1.erase(p1.begin() + imax - 1, p1.begin() + imax);
-
-    return hit;
-}
-/* ---- Getting the maximum charger of the distribution ---- */
-double R3BMwpc3Cal2Hit::GetChargeMax(vector<pair<int, int>> p1)
-{
-    const auto comp = max_element(p1.begin(), p1.end(), compare);
-    double Qmax = comp->second;
-    return Qmax;
-}
-
-/* ----   Protected method to obtain the position X ---- */
-Double_t R3BMwpc3Cal2Hit::GetPositionX(Double_t qmax, Int_t padmax, Double_t qleft, Double_t qright)
-{
-    Double_t a3 = TMath::Pi() * fwx / (TMath::ACosH(0.5 * (TMath::Sqrt(qmax / qleft) + TMath::Sqrt(qmax / qright))));
-    // Double_t a2 = gRandom->Uniform(-fwx / 2,fwx / 2);
-    Double_t a2 = (a3 / TMath::Pi()) * TMath::ATanH((TMath::Sqrt(qmax / qleft) - TMath::Sqrt(qmax / qright)) /
-                                                    (2 * TMath::SinH(TMath::Pi() * fwx / a3)));
-
-    return (-1. * padmax * fwx + (fSizeX / 2) - (fwx / 2) - a2); // Left is positive and right negative
-}
-
-/* ----   Protected method to obtain the position Y ---- */
-Double_t R3BMwpc3Cal2Hit::GetPositionY(Double_t qmax, Int_t padmax, Double_t qdown, Double_t qup)
-{
-    Double_t a3 = TMath::Pi() * fwy / (TMath::ACosH(0.5 * (TMath::Sqrt(qmax / qdown) + TMath::Sqrt(qmax / qup))));
-    // Double_t a2 = gRandom->Uniform(-fwy / 2, fwy / 2);
-    Double_t a2 = (a3 / TMath::Pi()) * TMath::ATanH((TMath::Sqrt(qmax / qdown) - TMath::Sqrt(qmax / qup)) /
-                                                    (2 * TMath::SinH(TMath::Pi() * fwy / a3)));
-
-    return (padmax * fwy - (fSizeY / 2) + (fwy / 2) + a2);
 }
 
 /* ----   Public method Reset  ---- */
@@ -665,16 +366,17 @@ void R3BMwpc3Cal2Hit::Reset()
 {
     R3BLOG(debug1, "Clearing Mwpc3HitData Structure");
     if (fMwpcHitDataCA)
+    {
         fMwpcHitDataCA->Clear();
+    }
 }
 
 /* ----   Private method AddHitData  ---- */
 R3BMwpcHitData* R3BMwpc3Cal2Hit::AddHitData(Double_t x, Double_t y)
 {
     // It fills the R3BMwpcHitData
-    TClonesArray& clref = *fMwpcHitDataCA;
-    Int_t size = clref.GetEntriesFast();
-    return new (clref[size]) R3BMwpcHitData(x, y);
+    auto& clref = *fMwpcHitDataCA;
+    return new (clref[clref.GetEntriesFast()]) R3BMwpcHitData(x, y);
 }
 
 ClassImp(R3BMwpc3Cal2Hit)

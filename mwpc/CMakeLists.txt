@@ -37,6 +37,8 @@ add_library_with_dictionary(
     mwpc1
     mwpc2
     online
+    PRIVATE_INCLUDEDIRS
+    common
     DEPENDENCIES
     R3BTracking)
 

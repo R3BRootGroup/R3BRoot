@@ -13,20 +13,21 @@
 
 #pragma once
 
-#include "FairTask.h"
-#include "TCanvas.h"
-#include "TH1.h"
-#include "TH2F.h"
-#include "TMath.h"
-#include <array>
-#include <cstdlib>
-#include <fstream>
-#include <iostream>
-#include <sstream>
+#include <FairTask.h>
 
+#include <Rtypes.h>
+#include <TString.h>
+
+#include <vector>
+
+class TCanvas;
 class TClonesArray;
-class R3BEventHeader;
+class TH1;
+class TH2F;
 
+/**
+ * This task reads MWPC and MUSLI data and plots online histograms with their correlations
+ */
 class R3BMwpcVsMusliCorrelationOnlineSpectra : public FairTask
 {
   public:
@@ -41,16 +42,17 @@ class R3BMwpcVsMusliCorrelationOnlineSpectra : public FairTask
      * Creates an instance of the task.
      * @param name a name of the task.
      * @param iVerbose a verbosity level.
-     * @param namedet1 a name of the detector 1.
-     * @param namedet2 a name of the detector 2.
+     * @param namedet a name of the detector.
      */
-    R3BMwpcVsMusliCorrelationOnlineSpectra(const TString& name, Int_t iVerbose = 1, const TString& namedet = "Mwpc2");
+    explicit R3BMwpcVsMusliCorrelationOnlineSpectra(const TString& name,
+                                                    Int_t iVerbose = 1,
+                                                    const TString& namedet = "Mwpc2");
 
     /**
      * Destructor.
      * Frees the memory used by the object.
      */
-    virtual ~R3BMwpcVsMusliCorrelationOnlineSpectra() = default;
+    ~R3BMwpcVsMusliCorrelationOnlineSpectra() override = default;
 
     /**
      * Method for task initialization.
@@ -86,25 +88,28 @@ class R3BMwpcVsMusliCorrelationOnlineSpectra : public FairTask
     virtual void Reset_Histo();
 
   private:
-    TClonesArray* fCalItemsMwpc = nullptr;  /**< Array with Mwpc cal items. */
-    TClonesArray* fMapItemsMusli = nullptr; /**< Array with Musli cal items. */
-    TClonesArray* fCalItemsMusli = nullptr; /**< Array with Musli cal items. */
+    void CreateHistos();
+
+    TClonesArray* fCalItemsMwpc = nullptr;  //! Array with Mwpc cal items
+    TClonesArray* fMapItemsMusli = nullptr; //! Array with Musli mapped items
+    TClonesArray* fCalItemsMusli = nullptr; //! Array with Musli cal items
 
     // check for trigger should be done globally (somewhere else)
-    int fNEvents = 0;
+    Int_t fNEvents = 0;
     TString fNameDet;
 
-    // Canvas
-    TCanvas* cQvsPad;
-    TCanvas* cPosX;
+    // Canvases and histograms are owned by ROOT, they are only created if there are data
+    TCanvas* cQvsPad = nullptr; //!
+    TCanvas* cPosX = nullptr;   //!
+    std::vector<TH1*> fHistos;  //! All the histograms
 
     // Histograms for cal and hit data
-    TH2F* fh2_map_QmaxVsPadXdown;
-    TH2F* fh2_map_QmaxVsPadXup;
-    TH2F* fh2_map_QmaxVsPadY;
-    TH2F* fh2_map_padxup;
-    TH2F* fh2_map_padxdown;
+    TH2F* fh2_map_QmaxVsPadXdown = nullptr; //!
+    TH2F* fh2_map_QmaxVsPadXup = nullptr;   //!
+    TH2F* fh2_map_QmaxVsPadY = nullptr;     //!
+    TH2F* fh2_map_padxup = nullptr;         //!
+    TH2F* fh2_map_padxdown = nullptr;       //!
 
   public:
-    ClassDefOverride(R3BMwpcVsMusliCorrelationOnlineSpectra, 1)
+    ClassDefOverride(R3BMwpcVsMusliCorrelationOnlineSpectra, 2);
 };
