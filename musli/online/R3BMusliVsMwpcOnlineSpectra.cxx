@@ -16,39 +16,25 @@
  */
 
 #include "R3BMusliVsMwpcOnlineSpectra.h"
-#include "R3BEventHeader.h"
-#include "R3BMusliCalData.h"
-#include "R3BMusliHitData.h"
-#include "R3BMusliMappedData.h"
-#include "R3BMwpcHitData.h"
-#include "R3BTGeoPar.h"
-#include "THttpServer.h"
-
-#include "FairLogger.h"
-#include "FairRootManager.h"
-#include "FairRunAna.h"
-#include "FairRunOnline.h"
-#include "FairRuntimeDb.h"
-
 #include "R3BLogger.h"
+#include "R3BMusliLayout.h"
+#include "R3BMusliOnlineUtils.h"
+#include "R3BMwpcHitData.h"
+#include "R3BShared.h"
+#include "R3BTGeoPar.h"
 
-#include "TCanvas.h"
-#include "TClonesArray.h"
-#include "TFolder.h"
-#include "TH1F.h"
-#include "TH2F.h"
-#include "TMath.h"
-#include "TRandom.h"
+#include <FairLogger.h>
+#include <FairRootManager.h>
+#include <FairRunOnline.h>
+#include <FairRuntimeDb.h>
 
-#include <array>
-#include <cstdlib>
-#include <ctime>
-#include <fstream>
-#include <iostream>
-#include <sstream>
-#include <stdlib.h>
+#include <TCanvas.h>
+#include <TClonesArray.h>
+#include <TFolder.h>
+#include <TH2D.h>
+#include <THttpServer.h>
 
-using namespace std;
+using namespace R3B::Musli;
 
 R3BMusliVsMwpcOnlineSpectra::R3BMusliVsMwpcOnlineSpectra()
     : R3BMusliVsMwpcOnlineSpectra("MusicVsMwpcOnlineSpectra", 1, "Mwpc1", "Mwpc0")
@@ -60,846 +46,304 @@ R3BMusliVsMwpcOnlineSpectra::R3BMusliVsMwpcOnlineSpectra(const TString& name,
                                                          const TString& namedet1,
                                                          const TString& namedet2)
     : FairTask(name, iVerbose)
-    , fMapMusli(NULL)
-    , fCalMusli(NULL)
-    , fHitMusli(NULL)
-    , fHitMwpcDet1(NULL)
-    , fHitMwpcDet2(NULL)
-    , fMw1Geo_Par(NULL)
-    , fMw2Geo_Par(NULL)
-    , fNameDet1(namedet1)
-    , fNameDet2(namedet2)
-    , fNEvents(0)
 {
-}
-
-R3BMusliVsMwpcOnlineSpectra::~R3BMusliVsMwpcOnlineSpectra()
-{
-    LOG(info) << "R3BMusicVsMwpcOnlineSpectra::Delete instance";
-    if (fMapMusli)
-        delete fMapMusli;
-    if (fCalMusli)
-        delete fCalMusli;
-    if (fHitMusli)
-        delete fHitMusli;
-    if (fHitMwpcDet1)
-        delete fHitMwpcDet1;
-    if (fHitMwpcDet2)
-        delete fHitMwpcDet2;
+    fMwpcs[0].name = namedet1;
+    fMwpcs[1].name = namedet2;
 }
 
 void R3BMusliVsMwpcOnlineSpectra::SetParContainers()
 {
     // Parameter Container
+    auto* rtdb = FairRuntimeDb::instance();
+    R3BLOG_IF(fatal, !rtdb, "FairRuntimeDb not found");
 
-    FairRuntimeDb* rtdb = FairRuntimeDb::instance();
-    R3BLOG_IF(fatal, !rtdb, "R3BMusliVsMwpcOnlineSpectra::SetParContainers(), FairRuntimeDb not found");
-
-    fMw1Geo_Par = dynamic_cast<R3BTGeoPar*>(rtdb->getContainer(fNameDet1 + "GeoPar"));
-    R3BLOG_IF(error,
-              !fMw1Geo_Par,
-              "R3BMusliVsMwpcOnlineSpectra::SetParContainers() Could not access to " + fNameDet1 + "GeoPar container.");
-
-    fMw2Geo_Par = dynamic_cast<R3BTGeoPar*>(rtdb->getContainer(fNameDet2 + "GeoPar"));
-    R3BLOG_IF(error,
-              !fMw2Geo_Par,
-              "R3BMusliVsMwpcOnlineSpectra::SetParContainers() Could not access to " + fNameDet2 + "GeoPar container.");
+    for (auto& mwpc : fMwpcs)
+    {
+        mwpc.geo = dynamic_cast<R3BTGeoPar*>(rtdb->getContainer(mwpc.name + "GeoPar"));
+        R3BLOG_IF(error, !mwpc.geo, "Could not access to " << mwpc.name << "GeoPar container");
+    }
 }
 
 InitStatus R3BMusliVsMwpcOnlineSpectra::Init()
 {
+    R3BLOG(info, fMwpcs[0].name << " and " << fMwpcs[1].name);
 
-    LOG(info) << "R3B" + fNameDet1 + "vs" + fNameDet2 + "CorrelationOnlineSpectra::Init ";
+    auto* mgr = FairRootManager::Instance();
+    if (!mgr)
+    {
+        R3BLOG(fatal, "FairRootManager not found");
+        return kFATAL;
+    }
 
-    // try to get a handle on the EventHeader. EventHeader may not be
-    // present though and hence may be null. Take care when using.
-
-    FairRootManager* mgr = FairRootManager::Instance();
-    if (NULL == mgr)
-        LOG(fatal) << "R3BMusliVsMwpcOnlineSpectra::Init FairRootManager not found";
-
-    FairRunOnline* run = FairRunOnline::Instance();
+    auto* run = FairRunOnline::Instance();
+    if (!run || !run->GetHttpServer())
+    {
+        R3BLOG(fatal, "FairRunOnline or its http server not found");
+        return kFATAL;
+    }
     run->GetHttpServer()->Register("", this);
 
     // get access to mapped data of the musli detectors
     fMapMusli = dynamic_cast<TClonesArray*>(mgr->GetObject("MusliMappedData"));
     if (!fMapMusli)
     {
+        R3BLOG(error, "MusliMappedData not found");
         return kFATAL;
     }
 
     // get access to cal data of the musli detectors
     fCalMusli = dynamic_cast<TClonesArray*>(mgr->GetObject("MusliCalData"));
-    if (!fCalMusli)
-    {
-        LOG(info) << "R3BMusliOnlineSpectra::Init() No MusliCalData found";
-    }
+    R3BLOG_IF(info, !fCalMusli, "No MusliCalData found");
 
     // get access to hit data of the musli detectors
     fHitMusli = dynamic_cast<TClonesArray*>(mgr->GetObject("MusliHitData"));
-    if (!fHitMusli)
-    {
-        LOG(info) << "R3BMusliOnlineSpectra::Init() No MusliHitData found";
-    }
+    R3BLOG_IF(info, !fHitMusli, "No MusliHitData found");
 
     // get access to hit data of mwpcs
-    fHitMwpcDet1 = dynamic_cast<TClonesArray*>(mgr->GetObject(fNameDet1 + "HitData"));
-    if (!fHitMwpcDet1)
-        LOG(warn) << "R3BMusliVsMwpcOnlineSpectra: " + fNameDet1 + "HitData not found";
-
-    fHitMwpcDet2 = dynamic_cast<TClonesArray*>(mgr->GetObject(fNameDet2 + "HitData"));
-    if (!fHitMwpcDet2)
-        LOG(warn) << "R3BMusliVsMwpcOnlineSpectra: " + fNameDet2 + "HitData not found";
+    for (auto& mwpc : fMwpcs)
+    {
+        mwpc.hits = dynamic_cast<TClonesArray*>(mgr->GetObject(mwpc.name + "HitData"));
+        R3BLOG_IF(warn, !mwpc.hits, mwpc.name << "HitData not found");
+    }
 
     // Create histograms for detectors
-    char Name1[255];
-    char Name2[255];
-    char* cstrNameDet1 = new char[fNameDet1.Length() + 1];
-    char* cstrNameDet2 = new char[fNameDet2.Length() + 1];
-    strcpy(cstrNameDet1, fNameDet1);
-    strcpy(cstrNameDet2, fNameDet2);
+    CreateHistos();
 
-    // === ======================== === //
-    // === MAPPED-MUSLI vs HIT-MWPC === //
-    // === ======================== === //
-
-    cMusliMap_DTvsX1 = new TCanvas("mapMusVsMw_DTvsX1", "", 10, 10, 800, 700);
-    cMusliMap_DTvsX1->Divide(5, 3);
-    cMusliMap_DTvsX2 = new TCanvas("mapMusVsMw_DTvsX2", "", 10, 10, 800, 700);
-    cMusliMap_DTvsX2->Divide(5, 3);
-    for (Int_t j = 0; j < 8; j++)
+    // MAIN FOLDER-MusliVsMwpc
+    auto* mainfolMusliVsMw = new TFolder("MusliVsMw", "Music Light Ion vs Mwpc info"); // NOLINT, owned by FairRunOnline
+    for (const auto* canvases : { &fMapCanvas, &fCalCanvas, &fHitCanvas })
     {
-        sprintf(Name1, "fh2_MusMapDT_vs_X1_a%d_a%d", 2 * j + 1, 2 * j + 2);
-        sprintf(Name2, "DTmap A%02d and A%02d vs X1", 2 * j + 1, 2 * j + 2);
-        fh2_mapDTvsX1[j] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, 10000, 30000);
-        sprintf(Name1, "X position in the first Mwpc [mm] (%s)", cstrNameDet1);
-        fh2_mapDTvsX1[j]->GetXaxis()->SetTitle(Name1);
-        fh2_mapDTvsX1[j]->GetYaxis()->SetTitle("Raw Drift Time [100ps]");
-        fh2_mapDTvsX1[j]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_mapDTvsX1[j]->GetXaxis()->CenterTitle(true);
-        fh2_mapDTvsX1[j]->GetYaxis()->CenterTitle(true);
-        fh2_mapDTvsX1[j]->GetXaxis()->SetLabelSize(0.045);
-        fh2_mapDTvsX1[j]->GetXaxis()->SetTitleSize(0.045);
-        fh2_mapDTvsX1[j]->GetYaxis()->SetLabelSize(0.045);
-        fh2_mapDTvsX1[j]->GetYaxis()->SetTitleSize(0.045);
-        fh2_mapDTvsX1[j]->SetFillColor(31);
-        cMusliMap_DTvsX1->cd(j + 1);
-        fh2_mapDTvsX1[j]->Draw("COL");
-
-        sprintf(Name1, "fh2_MusMapDT_vs_X2_a%d_a%d", 2 * j + 1, 2 * j + 2);
-        sprintf(Name2, "DTmap A%02d and A%02d vs X2", 2 * j + 1, 2 * j + 2);
-        fh2_mapDTvsX2[j] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, 10000, 30000);
-        sprintf(Name2, "X position in the second Mwpc [mm] (%s)", cstrNameDet2);
-        fh2_mapDTvsX2[j]->GetXaxis()->SetTitle(Name2);
-        fh2_mapDTvsX2[j]->GetYaxis()->SetTitle("Raw Drift Time [100ps]");
-        fh2_mapDTvsX2[j]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_mapDTvsX2[j]->GetXaxis()->CenterTitle(true);
-        fh2_mapDTvsX2[j]->GetYaxis()->CenterTitle(true);
-        fh2_mapDTvsX2[j]->GetXaxis()->SetLabelSize(0.045);
-        fh2_mapDTvsX2[j]->GetXaxis()->SetTitleSize(0.045);
-        fh2_mapDTvsX2[j]->GetYaxis()->SetLabelSize(0.045);
-        fh2_mapDTvsX2[j]->GetYaxis()->SetTitleSize(0.045);
-        fh2_mapDTvsX2[j]->SetFillColor(31);
-        cMusliMap_DTvsX2->cd(j + 1);
-        fh2_mapDTvsX2[j]->Draw("COL");
+        for (auto* canvas : *canvases)
+        {
+            mainfolMusliVsMw->Add(canvas);
+        }
     }
-    for (Int_t j = 0; j < 4; j++)
-    {
-        sprintf(Name1, "fh2_MusMapDT_vs_X1_a%d_to_a%d", j * 4 + 1, j * 4 + 4);
-        sprintf(Name2, "DTmap A%02d to A%02d vs X1", j * 4 + 1, j * 4 + 5);
-        fh2_mapDTvsX1[j + 8] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, 10000, 30000);
-        sprintf(Name1, "X position in the first Mwpc [mm] (%s)", cstrNameDet1);
-        fh2_mapDTvsX1[j + 8]->GetXaxis()->SetTitle(Name1);
-        fh2_mapDTvsX1[j + 8]->GetYaxis()->SetTitle("Raw Drift Time [100ps]");
-        fh2_mapDTvsX1[j + 8]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_mapDTvsX1[j + 8]->GetXaxis()->CenterTitle(true);
-        fh2_mapDTvsX1[j + 8]->GetYaxis()->CenterTitle(true);
-        fh2_mapDTvsX1[j + 8]->GetXaxis()->SetLabelSize(0.045);
-        fh2_mapDTvsX1[j + 8]->GetXaxis()->SetTitleSize(0.045);
-        fh2_mapDTvsX1[j + 8]->GetYaxis()->SetLabelSize(0.045);
-        fh2_mapDTvsX1[j + 8]->GetYaxis()->SetTitleSize(0.045);
-        fh2_mapDTvsX1[j + 8]->SetFillColor(31);
-        cMusliMap_DTvsX1->cd(j + 9);
-        fh2_mapDTvsX1[j + 8]->Draw("COL");
-
-        sprintf(Name1, "fh2_MusMapDT_vs_X2_a%d_to_a%d", j * 4 + 1, j * 4 + 4);
-        sprintf(Name2, "DTmap A%02d to A%02d vs X2", j * 4 + 1, j * 4 + 5);
-        fh2_mapDTvsX2[j + 8] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, 10000, 30000);
-        sprintf(Name2, "X position in the second Mwpc [mm] (%s)", cstrNameDet2);
-        fh2_mapDTvsX2[j + 8]->GetXaxis()->SetTitle(Name2);
-        fh2_mapDTvsX2[j + 8]->GetYaxis()->SetTitle("Raw Drift Time [100ps]");
-        fh2_mapDTvsX2[j + 8]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_mapDTvsX2[j + 8]->GetXaxis()->CenterTitle(true);
-        fh2_mapDTvsX2[j + 8]->GetYaxis()->CenterTitle(true);
-        fh2_mapDTvsX2[j + 8]->GetXaxis()->SetLabelSize(0.045);
-        fh2_mapDTvsX2[j + 8]->GetXaxis()->SetTitleSize(0.045);
-        fh2_mapDTvsX2[j + 8]->GetYaxis()->SetLabelSize(0.045);
-        fh2_mapDTvsX2[j + 8]->GetYaxis()->SetTitleSize(0.045);
-        fh2_mapDTvsX2[j + 8]->SetFillColor(31);
-        cMusliMap_DTvsX2->cd(j + 9);
-        fh2_mapDTvsX2[j + 8]->Draw("COL");
-    }
-    for (Int_t j = 0; j < 2; j++)
-    {
-        sprintf(Name1, "fh2_MusMapDT_vs_X1_a%d_to_a%d", j * 8 + 1, j * 8 + 8);
-        sprintf(Name2, "DTmap A%02d to A%02d vs X1", j * 8 + 1, j * 8 + 8);
-        fh2_mapDTvsX1[j + 12] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, 10000, 30000);
-        sprintf(Name1, "X position in the first Mwpc [mm] (%s)", cstrNameDet1);
-        fh2_mapDTvsX1[j + 12]->GetXaxis()->SetTitle(Name1);
-        fh2_mapDTvsX1[j + 12]->GetYaxis()->SetTitle("Raw Drift Time [100ps]");
-        fh2_mapDTvsX1[j + 12]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_mapDTvsX1[j + 12]->GetXaxis()->CenterTitle(true);
-        fh2_mapDTvsX1[j + 12]->GetYaxis()->CenterTitle(true);
-        fh2_mapDTvsX1[j + 12]->GetXaxis()->SetLabelSize(0.045);
-        fh2_mapDTvsX1[j + 12]->GetXaxis()->SetTitleSize(0.045);
-        fh2_mapDTvsX1[j + 12]->GetYaxis()->SetLabelSize(0.045);
-        fh2_mapDTvsX1[j + 12]->GetYaxis()->SetTitleSize(0.045);
-        fh2_mapDTvsX1[j + 12]->SetFillColor(31);
-        cMusliMap_DTvsX1->cd(j + 13);
-        fh2_mapDTvsX1[j + 12]->Draw("COL");
-
-        sprintf(Name1, "fh2_MusMapDT_vs_X2_a%d_to_a%d", j * 8 + 1, j * 8 + 8);
-        sprintf(Name2, "DTmap A%02d to A%02d vs X2", j * 8 + 1, j * 8 + 8);
-        fh2_mapDTvsX2[j + 12] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, 10000, 30000);
-        sprintf(Name2, "X position in the second Mwpc [mm] (%s)", cstrNameDet2);
-        fh2_mapDTvsX2[j + 12]->GetXaxis()->SetTitle(Name2);
-        fh2_mapDTvsX2[j + 12]->GetYaxis()->SetTitle("Raw Drift Time [100ps]");
-        fh2_mapDTvsX2[j + 12]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_mapDTvsX2[j + 12]->GetXaxis()->CenterTitle(true);
-        fh2_mapDTvsX2[j + 12]->GetYaxis()->CenterTitle(true);
-        fh2_mapDTvsX2[j + 12]->GetXaxis()->SetLabelSize(0.045);
-        fh2_mapDTvsX2[j + 12]->GetXaxis()->SetTitleSize(0.045);
-        fh2_mapDTvsX2[j + 12]->GetYaxis()->SetLabelSize(0.045);
-        fh2_mapDTvsX2[j + 12]->GetYaxis()->SetTitleSize(0.045);
-        fh2_mapDTvsX2[j + 12]->SetFillColor(31);
-        cMusliMap_DTvsX2->cd(j + 13);
-        fh2_mapDTvsX2[j + 12]->Draw("COL");
-    }
-    sprintf(Name1, "fh2_MusMapDT_vs_X1_a1_to_a16");
-    sprintf(Name2, "DTmap A01 to A16 vs X1");
-    fh2_mapDTvsX1[14] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, 10000, 30000);
-    sprintf(Name1, "X position in the first Mwpc [mm] (%s)", cstrNameDet1);
-    fh2_mapDTvsX1[14]->GetXaxis()->SetTitle(Name1);
-    fh2_mapDTvsX1[14]->GetYaxis()->SetTitle("Raw Drift Time [100ps]");
-    fh2_mapDTvsX1[14]->GetYaxis()->SetTitleOffset(1.1);
-    fh2_mapDTvsX1[14]->GetXaxis()->CenterTitle(true);
-    fh2_mapDTvsX1[14]->GetYaxis()->CenterTitle(true);
-    fh2_mapDTvsX1[14]->GetXaxis()->SetLabelSize(0.045);
-    fh2_mapDTvsX1[14]->GetXaxis()->SetTitleSize(0.045);
-    fh2_mapDTvsX1[14]->GetYaxis()->SetLabelSize(0.045);
-    fh2_mapDTvsX1[14]->GetYaxis()->SetTitleSize(0.045);
-    fh2_mapDTvsX1[14]->SetFillColor(31);
-    cMusliMap_DTvsX1->cd(15);
-    fh2_mapDTvsX1[14]->Draw("COL");
-
-    sprintf(Name1, "fh2_MusMapDT_vs_X2_a1_to_a16");
-    sprintf(Name2, "DTmap A01 to A16 vs X2");
-    fh2_mapDTvsX2[14] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, 10000, 30000);
-    sprintf(Name2, "X position in the second Mwpc [mm] (%s)", cstrNameDet2);
-    fh2_mapDTvsX2[14]->GetXaxis()->SetTitle(Name2);
-    fh2_mapDTvsX2[14]->GetYaxis()->SetTitle("Raw Drift Time [100ps]");
-    fh2_mapDTvsX2[14]->GetYaxis()->SetTitleOffset(1.1);
-    fh2_mapDTvsX2[14]->GetXaxis()->CenterTitle(true);
-    fh2_mapDTvsX2[14]->GetYaxis()->CenterTitle(true);
-    fh2_mapDTvsX2[14]->GetXaxis()->SetLabelSize(0.045);
-    fh2_mapDTvsX2[14]->GetXaxis()->SetTitleSize(0.045);
-    fh2_mapDTvsX2[14]->GetYaxis()->SetLabelSize(0.045);
-    fh2_mapDTvsX2[14]->GetYaxis()->SetTitleSize(0.045);
-    fh2_mapDTvsX2[14]->SetFillColor(31);
-    cMusliMap_DTvsX2->cd(15);
-    fh2_mapDTvsX2[14]->Draw("COL");
-
-    // === ===================== === //
-    // === CAL-MUSLI vs HIT-MWPC === //
-    // === ===================== === //
-
-    cMusliCal_DTvsX1 = new TCanvas("calMusVsMw_DTvsX1", "", 10, 10, 800, 700);
-    cMusliCal_DTvsX1->Divide(5, 3);
-    cMusliCal_DTvsX2 = new TCanvas("calMusVsMw_DTvsX2", "", 10, 10, 800, 700);
-    cMusliCal_DTvsX2->Divide(5, 3);
-    for (Int_t j = 0; j < 8; j++)
-    {
-        sprintf(Name1, "fh2_MusCalDT_vs_X1_a%d_a%d", 2 * j + 1, 2 * j + 2);
-        sprintf(Name2, "DT A%02d and A%02d vs X1", 2 * j + 1, 2 * j + 2);
-        fh2_calDTvsX1[j] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, -100, 100);
-        sprintf(Name1, "X position in the first Mwpc [mm] (%s)", cstrNameDet1);
-        fh2_calDTvsX1[j]->GetXaxis()->SetTitle(Name1);
-        fh2_calDTvsX1[j]->GetYaxis()->SetTitle("Calibrated Drift Time [mm]");
-        fh2_calDTvsX1[j]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_calDTvsX1[j]->GetXaxis()->CenterTitle(true);
-        fh2_calDTvsX1[j]->GetYaxis()->CenterTitle(true);
-        fh2_calDTvsX1[j]->GetXaxis()->SetLabelSize(0.045);
-        fh2_calDTvsX1[j]->GetXaxis()->SetTitleSize(0.045);
-        fh2_calDTvsX1[j]->GetYaxis()->SetLabelSize(0.045);
-        fh2_calDTvsX1[j]->GetYaxis()->SetTitleSize(0.045);
-        fh2_calDTvsX1[j]->SetFillColor(31);
-        cMusliCal_DTvsX1->cd(j + 1);
-        fh2_calDTvsX1[j]->Draw("COL");
-
-        sprintf(Name1, "fh2_MusCalDT_vs_X2_a%d_a%d", 2 * j + 1, 2 * j + 2);
-        sprintf(Name2, "DT A%02d and A%02d vs X2", 2 * j + 1, 2 * j + 2);
-        fh2_calDTvsX2[j] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, -100, 100);
-        sprintf(Name2, "X position in the second Mwpc [mm] (%s)", cstrNameDet2);
-        fh2_calDTvsX2[j]->GetXaxis()->SetTitle(Name2);
-        fh2_calDTvsX2[j]->GetYaxis()->SetTitle("Drift Time [100ps]");
-        fh2_calDTvsX2[j]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_calDTvsX2[j]->GetXaxis()->CenterTitle(true);
-        fh2_calDTvsX2[j]->GetYaxis()->CenterTitle(true);
-        fh2_calDTvsX2[j]->GetXaxis()->SetLabelSize(0.045);
-        fh2_calDTvsX2[j]->GetXaxis()->SetTitleSize(0.045);
-        fh2_calDTvsX2[j]->GetYaxis()->SetLabelSize(0.045);
-        fh2_calDTvsX2[j]->GetYaxis()->SetTitleSize(0.045);
-        fh2_calDTvsX2[j]->SetFillColor(31);
-        cMusliCal_DTvsX2->cd(j + 1);
-        fh2_calDTvsX2[j]->Draw("COL");
-    }
-    for (Int_t j = 0; j < 4; j++)
-    {
-        sprintf(Name1, "fh2_MusCalDT_vs_X1_a%d_to_a%d", j * 4 + 1, j * 4 + 4);
-        sprintf(Name2, "DTcal A%02d to A%02d vs X1", j * 4 + 1, j * 4 + 5);
-        fh2_calDTvsX1[j + 8] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, -100, 100);
-        sprintf(Name1, "X position in the first Mwpc [mm] (%s)", cstrNameDet1);
-        fh2_calDTvsX1[j + 8]->GetXaxis()->SetTitle(Name1);
-        fh2_calDTvsX1[j + 8]->GetYaxis()->SetTitle("Calibrated Drift Time [mm]");
-        fh2_calDTvsX1[j + 8]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_calDTvsX1[j + 8]->GetXaxis()->CenterTitle(true);
-        fh2_calDTvsX1[j + 8]->GetYaxis()->CenterTitle(true);
-        fh2_calDTvsX1[j + 8]->GetXaxis()->SetLabelSize(0.045);
-        fh2_calDTvsX1[j + 8]->GetXaxis()->SetTitleSize(0.045);
-        fh2_calDTvsX1[j + 8]->GetYaxis()->SetLabelSize(0.045);
-        fh2_calDTvsX1[j + 8]->GetYaxis()->SetTitleSize(0.045);
-        fh2_calDTvsX1[j + 8]->SetFillColor(31);
-        cMusliCal_DTvsX1->cd(j + 9);
-        fh2_calDTvsX1[j + 8]->Draw("COL");
-
-        sprintf(Name1, "fh2_MusCalDT_vs_X2_a%d_to_a%d", j * 4 + 1, j * 4 + 4);
-        sprintf(Name2, "DTcal A%02d to A%02d vs X2", j * 4 + 1, j * 4 + 5);
-        fh2_calDTvsX2[j + 8] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, -100, 100);
-        sprintf(Name2, "X position in the second Mwpc [mm] (%s)", cstrNameDet2);
-        fh2_calDTvsX2[j + 8]->GetXaxis()->SetTitle(Name2);
-        fh2_calDTvsX2[j + 8]->GetYaxis()->SetTitle("Calibrated Drift Time [mm]");
-        fh2_calDTvsX2[j + 8]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_calDTvsX2[j + 8]->GetXaxis()->CenterTitle(true);
-        fh2_calDTvsX2[j + 8]->GetYaxis()->CenterTitle(true);
-        fh2_calDTvsX2[j + 8]->GetXaxis()->SetLabelSize(0.045);
-        fh2_calDTvsX2[j + 8]->GetXaxis()->SetTitleSize(0.045);
-        fh2_calDTvsX2[j + 8]->GetYaxis()->SetLabelSize(0.045);
-        fh2_calDTvsX2[j + 8]->GetYaxis()->SetTitleSize(0.045);
-        fh2_calDTvsX2[j + 8]->SetFillColor(31);
-        cMusliCal_DTvsX2->cd(j + 9);
-        fh2_calDTvsX2[j + 8]->Draw("COL");
-    }
-    for (Int_t j = 0; j < 2; j++)
-    {
-        sprintf(Name1, "fh2_MusCalDT_vs_X1_a%d_to_a%d", j * 8 + 1, j * 8 + 8);
-        sprintf(Name2, "DTcal A%02d to A%02d vs X1", j * 8 + 1, j * 8 + 8);
-        fh2_calDTvsX1[j + 12] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, -100, 100);
-        sprintf(Name1, "X position in the first Mwpc [mm] (%s)", cstrNameDet1);
-        fh2_calDTvsX1[j + 12]->GetXaxis()->SetTitle(Name1);
-        fh2_calDTvsX1[j + 12]->GetYaxis()->SetTitle("Calibrated Drift Time [mm]");
-        fh2_calDTvsX1[j + 12]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_calDTvsX1[j + 12]->GetXaxis()->CenterTitle(true);
-        fh2_calDTvsX1[j + 12]->GetYaxis()->CenterTitle(true);
-        fh2_calDTvsX1[j + 12]->GetXaxis()->SetLabelSize(0.045);
-        fh2_calDTvsX1[j + 12]->GetXaxis()->SetTitleSize(0.045);
-        fh2_calDTvsX1[j + 12]->GetYaxis()->SetLabelSize(0.045);
-        fh2_calDTvsX1[j + 12]->GetYaxis()->SetTitleSize(0.045);
-        fh2_calDTvsX1[j + 12]->SetFillColor(31);
-        cMusliCal_DTvsX1->cd(j + 13);
-        fh2_calDTvsX1[j + 12]->Draw("COL");
-
-        sprintf(Name1, "fh2_MusCalDT_vs_X2_a%d_to_a%d", j * 8 + 1, j * 8 + 8);
-        sprintf(Name2, "DTcal A%02d to A%02d vs X2", j * 8 + 1, j * 8 + 8);
-        fh2_calDTvsX2[j + 12] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, -100, 100);
-        sprintf(Name2, "X position in the second Mwpc [mm] (%s)", cstrNameDet2);
-        fh2_calDTvsX2[j + 12]->GetXaxis()->SetTitle(Name2);
-        fh2_calDTvsX2[j + 12]->GetYaxis()->SetTitle("Calibrated Drift Time [mm]");
-        fh2_calDTvsX2[j + 12]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_calDTvsX2[j + 12]->GetXaxis()->CenterTitle(true);
-        fh2_calDTvsX2[j + 12]->GetYaxis()->CenterTitle(true);
-        fh2_calDTvsX2[j + 12]->GetXaxis()->SetLabelSize(0.045);
-        fh2_calDTvsX2[j + 12]->GetXaxis()->SetTitleSize(0.045);
-        fh2_calDTvsX2[j + 12]->GetYaxis()->SetLabelSize(0.045);
-        fh2_calDTvsX2[j + 12]->GetYaxis()->SetTitleSize(0.045);
-        fh2_calDTvsX2[j + 12]->SetFillColor(31);
-        cMusliCal_DTvsX2->cd(j + 13);
-        fh2_calDTvsX2[j + 12]->Draw("COL");
-    }
-    sprintf(Name1, "fh2_MusCalDT_vs_X1_a1_to_a16");
-    sprintf(Name2, "DTcal A01 to A16 vs X1");
-    fh2_calDTvsX1[14] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, -100, 100);
-    sprintf(Name1, "X position in the first Mwpc [mm] (%s)", cstrNameDet1);
-    fh2_calDTvsX1[14]->GetXaxis()->SetTitle(Name1);
-    fh2_calDTvsX1[14]->GetYaxis()->SetTitle("Calibrated Drift Time [mm]");
-    fh2_calDTvsX1[14]->GetYaxis()->SetTitleOffset(1.1);
-    fh2_calDTvsX1[14]->GetXaxis()->CenterTitle(true);
-    fh2_calDTvsX1[14]->GetYaxis()->CenterTitle(true);
-    fh2_calDTvsX1[14]->GetXaxis()->SetLabelSize(0.045);
-    fh2_calDTvsX1[14]->GetXaxis()->SetTitleSize(0.045);
-    fh2_calDTvsX1[14]->GetYaxis()->SetLabelSize(0.045);
-    fh2_calDTvsX1[14]->GetYaxis()->SetTitleSize(0.045);
-    fh2_calDTvsX1[14]->SetFillColor(31);
-    cMusliCal_DTvsX1->cd(15);
-    fh2_calDTvsX1[14]->Draw("COL");
-
-    sprintf(Name1, "fh2_MusCalDT_vs_X2_a1_to_a16");
-    sprintf(Name2, "DTcal A01 to A16 vs X2");
-    fh2_calDTvsX2[14] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, -100, 100);
-    sprintf(Name2, "X position in the second Mwpc [mm] (%s)", cstrNameDet2);
-    fh2_calDTvsX2[14]->GetXaxis()->SetTitle(Name2);
-    fh2_calDTvsX2[14]->GetYaxis()->SetTitle("Calibrated Drift Time [mm]");
-    fh2_calDTvsX2[14]->GetYaxis()->SetTitleOffset(1.1);
-    fh2_calDTvsX2[14]->GetXaxis()->CenterTitle(true);
-    fh2_calDTvsX2[14]->GetYaxis()->CenterTitle(true);
-    fh2_calDTvsX2[14]->GetXaxis()->SetLabelSize(0.045);
-    fh2_calDTvsX2[14]->GetXaxis()->SetTitleSize(0.045);
-    fh2_calDTvsX2[14]->GetYaxis()->SetLabelSize(0.045);
-    fh2_calDTvsX2[14]->GetYaxis()->SetTitleSize(0.045);
-    fh2_calDTvsX2[14]->SetFillColor(31);
-    cMusliCal_DTvsX2->cd(15);
-    fh2_calDTvsX2[14]->Draw("COL");
-
-    // === ===================== === //
-    // === HIT-MUSLI vs HIT-MWPC === //
-    // === ===================== === //
-
-    cMusliHit_EvsX1 = new TCanvas("hitMusVsMw_EvsX1", "", 10, 10, 800, 700);
-    cMusliHit_EvsX1->Divide(2, 2);
-
-    cMusliHit_ZvsX1 = new TCanvas("hitMusVsMw_ZvsX1", "", 10, 10, 800, 700);
-    cMusliHit_ZvsX1->Divide(2, 2);
-
-    cMusliHit_XvsX1 = new TCanvas("hitMusVsMw_XvsX1", "", 10, 10, 800, 700);
-    cMusliHit_XvsX1->Divide(2, 2);
-
-    cMusliHit_TvsX1 = new TCanvas("hitMusVsMw_THETAvsX1", "", 10, 10, 800, 700);
-
-    cMusliHit_EvsX2 = new TCanvas("hitMusVsMw_EvsX2", "", 10, 10, 800, 700);
-    cMusliHit_EvsX2->Divide(2, 2);
-
-    cMusliHit_ZvsX2 = new TCanvas("hitMusVsMw_ZvsX2", "", 10, 10, 800, 700);
-    cMusliHit_ZvsX2->Divide(2, 2);
-
-    cMusliHit_XvsX2 = new TCanvas("hitMusVsMw_XvsX2", "", 10, 10, 800, 700);
-    cMusliHit_XvsX2->Divide(2, 2);
-
-    cMusliHit_TvsX2 = new TCanvas("hitMusVsMw_THETAvsX2", "", 10, 10, 800, 700);
-
-    Int_t nb_anodes[4] = { 2, 4, 8, 16 };
-
-    for (Int_t j = 0; j < 4; j++)
-    {
-
-        sprintf(Name1, "fh2_MusHitE%i_vs_X1", nb_anodes[j]);
-        sprintf(Name2, " Average E for data with nb anodes %02d  vs X1", nb_anodes[j]);
-        fh2_hitEvsX1[j] = new TH2D(Name1, Name2, 1000, -100, 100, 1600, 0, 64000);
-        sprintf(Name1, "X position in the first Mwpc [mm] (%s)", cstrNameDet1);
-        fh2_hitEvsX1[j]->GetXaxis()->SetTitle(Name1);
-        fh2_hitEvsX1[j]->GetYaxis()->SetTitle("Average Energy [channels]");
-        fh2_hitEvsX1[j]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_hitEvsX1[j]->GetXaxis()->CenterTitle(true);
-        fh2_hitEvsX1[j]->GetYaxis()->CenterTitle(true);
-        fh2_hitEvsX1[j]->GetXaxis()->SetLabelSize(0.045);
-        fh2_hitEvsX1[j]->GetXaxis()->SetTitleSize(0.045);
-        fh2_hitEvsX1[j]->GetYaxis()->SetLabelSize(0.045);
-        fh2_hitEvsX1[j]->GetYaxis()->SetTitleSize(0.045);
-        fh2_hitEvsX1[j]->SetFillColor(31);
-        cMusliHit_EvsX1->cd(j + 1);
-        fh2_hitEvsX1[j]->Draw("COL");
-
-        sprintf(Name1, "fh2_MusHitE%i_vs_X2", nb_anodes[j]);
-        sprintf(Name2, " Average E for data with nb anodes %02d  vs X2", nb_anodes[j]);
-        fh2_hitEvsX2[j] = new TH2D(Name1, Name2, 1000, -100, 100, 1600, 0, 64000);
-        sprintf(Name2, "X position in the second Mwpc [mm] (%s)", cstrNameDet2);
-        fh2_hitEvsX2[j]->GetXaxis()->SetTitle("Position of the second Mwpc [mm]");
-        fh2_hitEvsX2[j]->GetYaxis()->SetTitle("Average Energy [channels]");
-        fh2_hitEvsX2[j]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_hitEvsX2[j]->GetXaxis()->CenterTitle(true);
-        fh2_hitEvsX2[j]->GetYaxis()->CenterTitle(true);
-        fh2_hitEvsX2[j]->GetXaxis()->SetLabelSize(0.045);
-        fh2_hitEvsX2[j]->GetXaxis()->SetTitleSize(0.045);
-        fh2_hitEvsX2[j]->GetYaxis()->SetLabelSize(0.045);
-        fh2_hitEvsX2[j]->GetYaxis()->SetTitleSize(0.045);
-        fh2_hitEvsX2[j]->SetFillColor(31);
-        cMusliHit_EvsX2->cd(j + 1);
-        fh2_hitEvsX2[j]->Draw("COL");
-
-        sprintf(Name1, "fh2_MusHitZ%i_vs_X1", nb_anodes[j]);
-        sprintf(Name2, " Z charge for data with nb anodes %02d  vs X1", nb_anodes[j]);
-        fh2_hitZvsX1[j] = new TH2D(Name1, Name2, 1000, -100, 100, 800, 2, 10);
-        sprintf(Name1, "X position in the first Mwpc [mm] (%s)", cstrNameDet1);
-        fh2_hitZvsX1[j]->GetXaxis()->SetTitle(Name1);
-        fh2_hitZvsX1[j]->GetYaxis()->SetTitle("Atomic charge (Z)");
-        fh2_hitZvsX1[j]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_hitZvsX1[j]->GetXaxis()->CenterTitle(true);
-        fh2_hitZvsX1[j]->GetYaxis()->CenterTitle(true);
-        fh2_hitZvsX1[j]->GetXaxis()->SetLabelSize(0.045);
-        fh2_hitZvsX1[j]->GetXaxis()->SetTitleSize(0.045);
-        fh2_hitZvsX1[j]->GetYaxis()->SetLabelSize(0.045);
-        fh2_hitZvsX1[j]->GetYaxis()->SetTitleSize(0.045);
-        fh2_hitZvsX1[j]->SetFillColor(31);
-        cMusliHit_ZvsX1->cd(j + 1);
-        fh2_hitZvsX1[j]->Draw("COL");
-
-        sprintf(Name1, "fh2_MusHitZ%i_vs_X2", nb_anodes[j]);
-        sprintf(Name2, " Z charge for data with nb anodes %02d  vs X2", nb_anodes[j]);
-        fh2_hitZvsX2[j] = new TH2D(Name1, Name2, 1000, -100, 100, 800, 2, 10);
-        sprintf(Name2, "X position in the second Mwpc [mm] (%s)", cstrNameDet2);
-        fh2_hitZvsX2[j]->GetXaxis()->SetTitle("Position of the second Mwpc [mm]");
-        fh2_hitZvsX2[j]->GetYaxis()->SetTitle("Atomic charge (Z)");
-        fh2_hitZvsX2[j]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_hitZvsX2[j]->GetXaxis()->CenterTitle(true);
-        fh2_hitZvsX2[j]->GetYaxis()->CenterTitle(true);
-        fh2_hitZvsX2[j]->GetXaxis()->SetLabelSize(0.045);
-        fh2_hitZvsX2[j]->GetXaxis()->SetTitleSize(0.045);
-        fh2_hitZvsX2[j]->GetYaxis()->SetLabelSize(0.045);
-        fh2_hitZvsX2[j]->GetYaxis()->SetTitleSize(0.045);
-        fh2_hitZvsX2[j]->SetFillColor(31);
-        cMusliHit_ZvsX2->cd(j + 1);
-        fh2_hitZvsX2[j]->Draw("COL");
-
-        sprintf(Name1, "fh2_MusHitX%i_vs_X1", nb_anodes[j]);
-        sprintf(Name2, " X middle of MusLI with nb anodes %02d  vs X1", nb_anodes[j]);
-        fh2_hitXvsX1[j] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, -100, 100);
-        sprintf(Name1, "X position in the first Mwpc [mm] (%s)", cstrNameDet1);
-        fh2_hitXvsX1[j]->GetXaxis()->SetTitle(Name1);
-        fh2_hitXvsX1[j]->GetYaxis()->SetTitle("Rough position in the middle of MusLI [mm]");
-        fh2_hitXvsX1[j]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_hitXvsX1[j]->GetXaxis()->CenterTitle(true);
-        fh2_hitXvsX1[j]->GetYaxis()->CenterTitle(true);
-        fh2_hitXvsX1[j]->GetXaxis()->SetLabelSize(0.045);
-        fh2_hitXvsX1[j]->GetXaxis()->SetTitleSize(0.045);
-        fh2_hitXvsX1[j]->GetYaxis()->SetLabelSize(0.045);
-        fh2_hitXvsX1[j]->GetYaxis()->SetTitleSize(0.045);
-        fh2_hitXvsX1[j]->SetFillColor(31);
-        cMusliHit_XvsX1->cd(j + 1);
-        fh2_hitXvsX1[j]->Draw("COL");
-
-        sprintf(Name1, "fh2_MusHitX%i_vs_X2", nb_anodes[j]);
-        sprintf(Name2, " X middle of MusLI for data with nb anodes %02d  vs X2", nb_anodes[j]);
-        fh2_hitXvsX2[j] = new TH2D(Name1, Name2, 1000, -100, 100, 1000, -100, 100);
-        sprintf(Name2, "X position in the second Mwpc [mm] (%s)", cstrNameDet2);
-        fh2_hitXvsX2[j]->GetXaxis()->SetTitle("Position of the second Mwpc [mm]");
-        fh2_hitXvsX2[j]->GetYaxis()->SetTitle("Rough position in the middle of MusLI [mm]");
-        fh2_hitXvsX2[j]->GetYaxis()->SetTitleOffset(1.1);
-        fh2_hitXvsX2[j]->GetXaxis()->CenterTitle(true);
-        fh2_hitXvsX2[j]->GetYaxis()->CenterTitle(true);
-        fh2_hitXvsX2[j]->GetXaxis()->SetLabelSize(0.045);
-        fh2_hitXvsX2[j]->GetXaxis()->SetTitleSize(0.045);
-        fh2_hitXvsX2[j]->GetYaxis()->SetLabelSize(0.045);
-        fh2_hitXvsX2[j]->GetYaxis()->SetTitleSize(0.045);
-        fh2_hitXvsX2[j]->SetFillColor(31);
-        cMusliHit_XvsX2->cd(j + 1);
-        fh2_hitXvsX2[j]->Draw("COL");
-    }
-
-    sprintf(Name1, "fh2_MusHitTheta_vs_X1");
-    sprintf(Name2, " Theta from MusLI  vs X1");
-    fh2_hitTvsX1 = new TH2D(Name1, Name2, 1000, -100, 100, 1000, -0.1, 0.1);
-    sprintf(Name1, "X position in the first Mwpc [mm] (%s)", cstrNameDet1);
-    fh2_hitTvsX1->GetXaxis()->SetTitle(Name1);
-    fh2_hitTvsX1->GetYaxis()->SetTitle("Theta from MusLI [mrad]");
-    fh2_hitTvsX1->GetYaxis()->SetTitleOffset(1.1);
-    fh2_hitTvsX1->GetXaxis()->CenterTitle(true);
-    fh2_hitTvsX1->GetYaxis()->CenterTitle(true);
-    fh2_hitTvsX1->GetXaxis()->SetLabelSize(0.045);
-    fh2_hitTvsX1->GetXaxis()->SetTitleSize(0.045);
-    fh2_hitTvsX1->GetYaxis()->SetLabelSize(0.045);
-    fh2_hitTvsX1->GetYaxis()->SetTitleSize(0.045);
-    fh2_hitTvsX1->SetFillColor(31);
-    cMusliHit_TvsX1->cd();
-    fh2_hitTvsX1->Draw("COL");
-
-    sprintf(Name1, "fh2_MusHitTheta_vs_X2");
-    sprintf(Name2, " Theta from MusLI  vs X2");
-    fh2_hitTvsX2 = new TH2D(Name1, Name2, 1000, -100, 100, 1000, -0.1, 0.1);
-    sprintf(Name2, "X position in the second Mwpc [mm] (%s)", cstrNameDet2);
-    fh2_hitTvsX2->GetXaxis()->SetTitle(Name2);
-    fh2_hitTvsX2->GetYaxis()->SetTitle("Theta from MusLI [mrad]");
-    fh2_hitTvsX2->GetYaxis()->SetTitleOffset(1.1);
-    fh2_hitTvsX2->GetXaxis()->CenterTitle(true);
-    fh2_hitTvsX2->GetYaxis()->CenterTitle(true);
-    fh2_hitTvsX2->GetXaxis()->SetLabelSize(0.045);
-    fh2_hitTvsX2->GetXaxis()->SetTitleSize(0.045);
-    fh2_hitTvsX2->GetYaxis()->SetLabelSize(0.045);
-    fh2_hitTvsX2->GetYaxis()->SetTitleSize(0.045);
-    fh2_hitTvsX2->SetFillColor(31);
-    cMusliHit_TvsX2->cd();
-    fh2_hitTvsX2->Draw("COL");
-
-    // === ======================= === //
-    // === MAIN FOLDER-MusliVsMwpc === //
-    // === ======================= === //
-
-    TFolder* mainfolMusliVsMw = new TFolder("MusliVsMw", "Music Light Ion vs Mwpc info");
-
-    mainfolMusliVsMw->Add(cMusliMap_DTvsX1);
-    mainfolMusliVsMw->Add(cMusliMap_DTvsX2);
-
-    mainfolMusliVsMw->Add(cMusliCal_DTvsX1);
-    mainfolMusliVsMw->Add(cMusliCal_DTvsX2);
-
-    mainfolMusliVsMw->Add(cMusliHit_EvsX1);
-    mainfolMusliVsMw->Add(cMusliHit_EvsX2);
-
-    mainfolMusliVsMw->Add(cMusliHit_ZvsX1);
-    mainfolMusliVsMw->Add(cMusliHit_ZvsX2);
-
-    mainfolMusliVsMw->Add(cMusliHit_XvsX1);
-    mainfolMusliVsMw->Add(cMusliHit_XvsX2);
-
-    mainfolMusliVsMw->Add(cMusliHit_TvsX1);
-    mainfolMusliVsMw->Add(cMusliHit_TvsX2);
-
     run->AddObject(mainfolMusliVsMw);
 
-    // === ==================================== === //
-    // === Register command to reset histograms === //
-    // === ==================================== === //
-
-    run->GetHttpServer()->RegisterCommand("Reset_MUSLIvsMWPC_HIST", Form("/Objects/%s/->Reset_Histo()", GetName()));
+    // Register command to reset histograms
+    run->GetHttpServer()->RegisterCommand("Reset_MUSLIvsMWPC_HIST",
+                                          TString::Format("/Objects/%s/->Reset_Histo()", GetName()));
 
     return kSUCCESS;
 }
 
-void R3BMusliVsMwpcOnlineSpectra::Reset_Histo()
+void R3BMusliVsMwpcOnlineSpectra::AddHist(TCanvas* canvas, Int_t pad, TH1* hist, const char* xTitle, const char* yTitle)
 {
-
-    LOG(info) << "R3BMusliVsMwpcOnlineSpectra::Reset_Histo";
-    for (Int_t j = 0; j < 15; j++)
-    {
-        fh2_mapDTvsX1[j]->Reset();
-        fh2_mapDTvsX2[j]->Reset();
-        fh2_calDTvsX1[j]->Reset();
-        fh2_calDTvsX2[j]->Reset();
-    }
-    for (Int_t j = 0; j < 4; j++)
-    {
-        fh2_hitEvsX1[j]->Reset();
-        fh2_hitEvsX2[j]->Reset();
-        fh2_hitZvsX1[j]->Reset();
-        fh2_hitZvsX2[j]->Reset();
-        fh2_hitXvsX1[j]->Reset();
-        fh2_hitXvsX2[j]->Reset();
-    }
-    fh2_hitTvsX1->Reset();
-    fh2_hitTvsX2->Reset();
+    DrawHist(canvas, pad, hist, xTitle, yTitle);
+    fHistos.push_back(hist);
 }
 
-void R3BMusliVsMwpcOnlineSpectra::Exec(Option_t* option)
+void R3BMusliVsMwpcOnlineSpectra::CreateHistos()
 {
-    FairRootManager* mgr = FairRootManager::Instance();
-    if (NULL == mgr)
-        LOG(fatal) << "R3BMusliVsMwpcOnlineSpectra::Exec FairRootManager not found";
+    // The names of the canvases and histograms end in X1 for the first Mwpc and X2 for the second one
+    const std::array<const char*, 2> xNames{ "X1", "X2" };
+    const std::array<TString, 2> xTitles{ "X position in the first Mwpc [mm] (" + fMwpcs[0].name + ")",
+                                          "X position in the second Mwpc [mm] (" + fMwpcs[1].name + ")" };
 
-    Int_t nHits;
-    UInt_t rank;
-
-    // --- --------------- --- //
-    // --- HIT MWPC 1 DATA --- //
-    // --- --------------- --- //
-    Double_t fX1 = -100.;
-    if (fHitMwpcDet1 && fHitMwpcDet1->GetEntriesFast() == 1)
+    // === MAPPED-MUSLI vs HIT-MWPC and CAL-MUSLI vs HIT-MWPC === //
+    for (size_t det = 0; det < fMwpcs.size(); det++)
     {
-        R3BMwpcHitData* hitDataMw1 = dynamic_cast<R3BMwpcHitData*>(fHitMwpcDet1->At(0));
-        fX1 = hitDataMw1->GetX() + fMw1Geo_Par->GetPosX();
+        auto& mwpc = fMwpcs[det];
+        const TString xName = xNames[det];
+
+        auto* cMap = CreateCanvas("mapMusVsMw_DTvs" + xName, 5, 3);
+        auto* cCal = CreateCanvas("calMusVsMw_DTvs" + xName, 5, 3);
+        fMapCanvas.push_back(cMap);
+        fCalCanvas.push_back(cCal);
+
+        for (const auto& type : AnodeTypes)
+        {
+            for (int j = 0; j < type.nbGroups; j++)
+            {
+                const auto pad = type.first + j + 1;
+                mwpc.fh2_mapDTvsX.push_back(
+                    R3B::root_owned<TH2D>("fh2_MusMapDT_vs_" + xName + "_" + NameOfAnodes(type, j),
+                                          "DTmap " + TitleOfAnodes(type, j) + " vs " + xName,
+                                          1000,
+                                          -100,
+                                          100,
+                                          1000,
+                                          10000,
+                                          30000));
+                AddHist(cMap, pad, mwpc.fh2_mapDTvsX.back(), xTitles[det], "Raw Drift Time [100ps]");
+
+                mwpc.fh2_calDTvsX.push_back(
+                    R3B::root_owned<TH2D>("fh2_MusCalDT_vs_" + xName + "_" + NameOfAnodes(type, j),
+                                          "DTcal " + TitleOfAnodes(type, j) + " vs " + xName,
+                                          1000,
+                                          -100,
+                                          100,
+                                          1000,
+                                          -100,
+                                          100));
+                AddHist(cCal, pad, mwpc.fh2_calDTvsX.back(), xTitles[det], "Calibrated Drift Time [mm]");
+            }
+        }
     }
 
-    // --- --------------- --- //
-    // --- HIT MWPC 2 DATA --- //
-    // --- --------------- --- //
-    Double_t fX2 = -100.;
-    if (fHitMwpcDet2 && fHitMwpcDet2->GetEntriesFast() == 1)
-    {
-        R3BMwpcHitData* hitDataMw2 = dynamic_cast<R3BMwpcHitData*>(fHitMwpcDet2->At(0));
-        fX2 = hitDataMw2->GetX() + fMw2Geo_Par->GetPosX();
-    }
+    // === HIT-MUSLI vs HIT-MWPC === //
 
-    // --- ----------------- --- //
+    // One canvas for each Mwpc with one histogram for each type of anodes
+    const auto createHitHistos = [&](auto Mwpc::* hists,
+                                     const char* data,
+                                     const char* title,
+                                     const char* yTitle,
+                                     int bins,
+                                     double min,
+                                     double max)
+    {
+        for (size_t det = 0; det < fMwpcs.size(); det++)
+        {
+            auto* canvas = CreateCanvas(TString::Format("hitMusVsMw_%svs%s", data, xNames[det]), 2, 2);
+            fHitCanvas.push_back(canvas);
+            for (int i = 0; i < NbTypes; i++)
+            {
+                const auto nbAnodes = AnodeTypes[i].nbAnodes;
+                auto* hist = R3B::root_owned<TH2D>(
+                    TString::Format("fh2_MusHit%s%d_vs_%s", data, nbAnodes, xNames[det]),
+                    TString::Format("%s for data with nb anodes %02d vs %s", title, nbAnodes, xNames[det]),
+                    1000,
+                    -100,
+                    100,
+                    bins,
+                    min,
+                    max);
+                AddHist(canvas, i + 1, hist, xTitles[det], yTitle);
+                (fMwpcs[det].*hists).push_back(hist);
+            }
+        }
+    };
+    createHitHistos(&Mwpc::fh2_hitEvsX, "E", "Average E", "Average Energy [channels]", 1600, 0, 64000);
+    createHitHistos(&Mwpc::fh2_hitZvsX, "Z", "Z charge", "Atomic charge (Z)", 800, 2, 10);
+    createHitHistos(
+        &Mwpc::fh2_hitXvsX, "X", "X middle of MusLI", "Rough position in the middle of MusLI [mm]", 1000, -100, 100);
+
+    for (size_t det = 0; det < fMwpcs.size(); det++)
+    {
+        const TString xName = xNames[det];
+        auto* canvas = CreateCanvas("hitMusVsMw_THETAvs" + xName);
+        fHitCanvas.push_back(canvas);
+
+        auto& hist = fMwpcs[det].fh2_hitTvsX;
+        hist = R3B::root_owned<TH2D>(
+            "fh2_MusHitTheta_vs_" + xName, "Theta from MusLI vs " + xName, 1000, -100, 100, 1000, -0.1, 0.1);
+        AddHist(canvas, 0, hist, xTitles[det], "Theta from MusLI [rad]");
+    }
+}
+
+void R3BMusliVsMwpcOnlineSpectra::Reset_Histo()
+{
+    R3BLOG(info, "");
+    for (auto* hist : fHistos)
+    {
+        hist->Reset();
+    }
+}
+
+Double_t R3BMusliVsMwpcOnlineSpectra::GetPosX(const Mwpc& mwpc)
+{
+    constexpr Double_t DefaultPosX = -100.;
+    if (!mwpc.hits || !mwpc.geo || mwpc.hits->GetEntriesFast() != 1)
+    {
+        return DefaultPosX;
+    }
+    const auto* hit = dynamic_cast<const R3BMwpcHitData*>(mwpc.hits->At(0));
+    return hit ? hit->GetX() + mwpc.geo->GetPosX() : DefaultPosX;
+}
+
+void R3BMusliVsMwpcOnlineSpectra::Exec(Option_t* /*option*/)
+{
+    const std::array<Double_t, 2> posX{ GetPosX(fMwpcs[0]), GetPosX(fMwpcs[1]) };
+
     // --- MAPPED MUSLI DATA --- //
-    // --- ----------------- --- //
-    if (fMapMusli && fMapMusli->GetEntriesFast() > 0)
+    if (HasData(fMapMusli))
     {
-        // Local variables for mapped data
-        UInt_t mult[18], t[18];
-        UInt_t tref = 0;
-        for (UShort_t i = 0; i < 15; i++)
+        const auto signals = ReadMappedData(*fMapMusli);
+        const UInt_t tref = (signals[Tref].mult == 1) ? signals[Tref].time : 0;
+        for (int i = 0; i < NbGroups; i++)
         {
-            mult[i] = 0;
-            t[i] = 0;
-        }
-        for (UShort_t i = 15; i < 18; i++)
-        {
-            mult[i] = 0;
-            t[i] = 0;
-        }
-        // read mapped data
-        nHits = fMapMusli->GetEntriesFast();
-        for (Int_t ihit = 0; ihit < nHits; ihit++)
-        {
-            R3BMusliMappedData* hit = dynamic_cast<R3BMusliMappedData*>(fMapMusli->At(ihit));
-            if (!hit)
-                continue;
-            rank = hit->GetSignal() - 1;
-            mult[rank]++;
-            t[rank] = hit->GetTime();
-        }
-        // calculate drift time and fill mapped data histo
-        if (mult[16] == 1)
-            tref = t[16];
-        for (UShort_t i = 0; i < 15; i++)
-        {
-            if (mult[i] == 1 && tref > 0)
+            if (signals[i].mult == 1 && tref > 0)
             {
-                fh2_mapDTvsX1[i]->Fill(fX1, t[i] - tref);
-                fh2_mapDTvsX2[i]->Fill(fX2, t[i] - tref);
+                fMwpcs[0].fh2_mapDTvsX[i]->Fill(posX[0], signals[i].time - tref);
+                fMwpcs[1].fh2_mapDTvsX[i]->Fill(posX[1], signals[i].time - tref);
             }
         }
+    }
 
-    } // end of mapped data
-
-    // --- -------------- --- //
     // --- CAL MUSLI DATA --- //
-    // --- -------------- --- //
-    if (fCalMusli && fCalMusli->GetEntriesFast() > 0)
+    if (HasData(fCalMusli))
     {
-        // Local variables for cal data
-        Double_t multcal[15], dtcal[18];
-        for (UShort_t i = 0; i < 15; i++)
+        const auto signals = ReadCalData(*fCalMusli);
+        for (int i = 0; i < NbGroups; i++)
         {
-            multcal[i] = 0;
-            dtcal[i] = 0;
-        }
-        // read cal data
-        nHits = fCalMusli->GetEntriesFast();
-        for (Int_t ihit = 0; ihit < nHits; ihit++)
-        {
-            R3BMusliCalData* hit = dynamic_cast<R3BMusliCalData*>(fCalMusli->At(ihit));
-            if (!hit)
-                continue;
-            rank = hit->GetSignal() - 1;
-            multcal[rank]++;
-            dtcal[rank] = hit->GetDT();
-        }
-        // implement the spectra only if mult[signal] == 1
-        for (Int_t i = 0; i < 15; i++)
-        {
-            if (multcal[i] == 1)
+            if (signals[i].mult == 1)
             {
-                fh2_calDTvsX1[i]->Fill(fX1, dtcal[i]);
-                fh2_calDTvsX2[i]->Fill(fX2, dtcal[i]);
+                fMwpcs[0].fh2_calDTvsX[i]->Fill(posX[0], signals[i].dt);
+                fMwpcs[1].fh2_calDTvsX[i]->Fill(posX[1], signals[i].dt);
             }
         }
-    } // end of cal data
+    }
 
-    // --- -------------- --- //
     // --- HIT MUSLI DATA --- //
-    // --- -------------- --- //
-    if (fHitMusli && fHitMusli->GetEntriesFast() > 0)
+    if (HasData(fHitMusli))
     {
-        // Local variables for hit data
-        Double_t multhit[4], ehit[4], zhit[4], xhit[4], theta[4];
-        for (UShort_t i = 0; i < 4; i++)
+        const auto types = ReadHitData(*fHitMusli);
+        for (int i = 0; i < NbTypes; i++)
         {
-            multhit[i] = 0;
-            ehit[i] = 0;
-            zhit[i] = 0;
-            xhit[i] = -1000.;
-            theta[i] = -1000.;
-        }
-        // read  data
-        nHits = fHitMusli->GetEntriesFast();
-        for (Int_t ihit = 0; ihit < nHits; ihit++)
-        {
-            R3BMusliHitData* hit = dynamic_cast<R3BMusliHitData*>(fHitMusli->At(ihit));
-            if (!hit)
-                continue;
-            rank = hit->GetType() - 1;
-            multhit[rank]++;
-            ehit[rank] = hit->GetEave();
-            zhit[rank] = hit->GetZcharge();
-            xhit[rank] = hit->GetX();
-            theta[rank] = hit->GetTheta();
-        }
-        // implement the spectra only if mult[signal] == 1
-        for (Int_t i = 0; i < 4; i++)
-        {
-            if (multhit[i] == 1)
+            const auto& hit = types[i];
+            if (hit.mult != 1)
             {
-                fh2_hitEvsX1[i]->Fill(fX1, ehit[i]);
-                fh2_hitEvsX2[i]->Fill(fX2, ehit[i]);
-                fh2_hitZvsX1[i]->Fill(fX1, zhit[i]);
-                fh2_hitZvsX2[i]->Fill(fX2, zhit[i]);
-                fh2_hitXvsX1[i]->Fill(fX1, xhit[i]);
-                fh2_hitXvsX2[i]->Fill(fX2, xhit[i]);
-                if (i == 0)
+                continue;
+            }
+            for (size_t det = 0; det < fMwpcs.size(); det++)
+            {
+                const auto& mwpc = fMwpcs[det];
+                mwpc.fh2_hitEvsX[i]->Fill(posX[det], hit.energy);
+                mwpc.fh2_hitZvsX[i]->Fill(posX[det], hit.charge);
+                mwpc.fh2_hitXvsX[i]->Fill(posX[det], hit.xpos);
+                if (i == 0) // theta is only available for the groups of 2 anodes
                 {
-                    fh2_hitTvsX1->Fill(fX1, theta[i]);
-                    fh2_hitTvsX2->Fill(fX2, theta[i]);
+                    mwpc.fh2_hitTvsX->Fill(posX[det], hit.theta);
                 }
             }
         }
-
-    } // end of hit data
+    }
 
     fNEvents += 1;
 }
 
 void R3BMusliVsMwpcOnlineSpectra::FinishEvent()
 {
-    if (fMapMusli)
+    for (auto* items : { fMapMusli, fCalMusli, fHitMusli, fMwpcs[0].hits, fMwpcs[1].hits })
     {
-        fMapMusli->Clear();
-    }
-    if (fCalMusli)
-    {
-        fCalMusli->Clear();
-    }
-    if (fHitMusli)
-    {
-        fHitMusli->Clear();
-    }
-    if (fHitMwpcDet1)
-    {
-        fHitMwpcDet1->Clear();
-    }
-    if (fHitMwpcDet2)
-    {
-        fHitMwpcDet2->Clear();
+        if (items)
+        {
+            items->Clear();
+        }
     }
 }
 
 void R3BMusliVsMwpcOnlineSpectra::FinishTask()
 {
-
-    if (fHitMwpcDet1 && fHitMwpcDet2)
+    if (!fMwpcs[0].hits || !fMwpcs[1].hits)
     {
-
-        if (fMapMusli)
-        {
-            cMusliMap_DTvsX1->Clear();
-            cMusliMap_DTvsX2->Clear();
-        }
-
-        if (fCalMusli)
-        {
-            cMusliCal_DTvsX1->Clear();
-            cMusliCal_DTvsX2->Clear();
-        }
-
-        if (fHitMusli)
-        {
-            cMusliHit_EvsX1->Clear();
-            cMusliHit_ZvsX1->Clear();
-            cMusliHit_XvsX1->Clear();
-            cMusliHit_TvsX1->Clear();
-
-            cMusliHit_EvsX2->Clear();
-            cMusliHit_ZvsX2->Clear();
-            cMusliHit_XvsX2->Clear();
-            cMusliHit_TvsX2->Clear();
-        }
+        return;
     }
+
+    const auto write = [](const TClonesArray* items, const std::vector<TCanvas*>& canvases)
+    {
+        if (!items)
+        {
+            return;
+        }
+        for (auto* canvas : canvases)
+        {
+            canvas->Write();
+        }
+    };
+    write(fMapMusli, fMapCanvas);
+    write(fCalMusli, fCalCanvas);
+    write(fHitMusli, fHitCanvas);
 }
 
-ClassImp(R3BMusliVsMwpcOnlineSpectra);
+ClassImp(R3BMusliVsMwpcOnlineSpectra)

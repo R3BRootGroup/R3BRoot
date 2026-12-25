@@ -11,26 +11,76 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-// ROOT headers
-#include "TClonesArray.h"
-#include "TDecompSVD.h"
-#include "TMath.h"
-#include "TRandom.h"
-#include "TVectorD.h"
-
-// Fair headers
-#include "FairLogger.h"
-#include "FairRootManager.h"
-#include "FairRunAna.h"
-#include "FairRuntimeDb.h"
-
 // Musli headers
-#include "R3BLogger.h"
 #include "R3BMusliCal2Hit.h"
+#include "R3BFrsData.h"
+#include "R3BFrsSciTofCalData.h"
+#include "R3BLogger.h"
+#include "R3BMusliCalData.h"
+#include "R3BMusliHitData.h"
 #include "R3BMusliHitPar.h"
+#include "R3BMusliLayout.h"
 #include "R3BTGeoPar.h"
 
-#include <iomanip>
+// Fair headers
+#include <FairLogger.h>
+#include <FairRootManager.h>
+#include <FairRuntimeDb.h>
+
+// ROOT headers
+#include <TDecompSVD.h>
+#include <TMath.h>
+#include <TMatrixD.h>
+#include <TVectorD.h>
+
+#include <algorithm>
+#include <array>
+
+namespace
+{
+    constexpr Double_t DefaultPos = -1000.;
+
+    // Data of one group of anodes at CAL level
+    struct CalGroup
+    {
+        Int_t mult = 0;
+        Double_t dt = DefaultPos; // first hit
+        Double_t energy = 0.;     // first hit
+    };
+    using CalGroups = std::array<CalGroup, R3B::Musli::NbGroups>;
+
+    // Theta angle [rad] from a linear fit to the position of the pairs of anodes,
+    // excluding the first and the last pairs
+    Double_t CalculateTheta(const CalGroups& groups, Double_t posZ)
+    {
+        constexpr int NbPairs = 6;
+        std::array<Double_t, NbPairs> musliZpos{};
+        std::array<Double_t, NbPairs> musliXpos{};
+        for (int i = 0; i < NbPairs; i++)
+        {
+            // posZ is the center of the chamber in cm
+            // width of one anode is 25. mm -> one pair is 50.
+            // starts the theta calculation in the middle of the second pair
+            //                              i.e.  125 mm. upstream posZ
+            musliZpos[i] = posZ * 10. - 125. + i * 50.; // [mm]
+            musliXpos[i] = groups[i + 1].dt;            // only the groups with one hit are selected
+        }
+
+        TVectorD vectX;
+        vectX.Use(NbPairs, musliXpos.data());
+        TVectorD vectZ;
+        vectZ.Use(NbPairs, musliZpos.data());
+
+        TMatrixD matXZ(NbPairs, 2);
+        TMatrixDColumn(matXZ, 0) = 1.0;
+        TMatrixDColumn(matXZ, 1) = vectZ;
+
+        TDecompSVD svdFit(matXZ);
+        Bool_t isFitOk = kFALSE;
+        const TVectorD result = svdFit.Solve(vectX, isFitOk);
+        return TMath::ATan(result[1]);
+    }
+} // namespace
 
 // R3BMusliCal2Hit: Default Constructor --------------------------
 R3BMusliCal2Hit::R3BMusliCal2Hit()
@@ -38,125 +88,84 @@ R3BMusliCal2Hit::R3BMusliCal2Hit()
 {
 }
 
-// R3BMusliCal2HitPar: Standard Constructor --------------------------
+// R3BMusliCal2Hit: Standard Constructor --------------------------
 R3BMusliCal2Hit::R3BMusliCal2Hit(const char* name, Int_t iVerbose)
     : FairTask(name, iVerbose)
-    , fNumGroups(MAX_NUM_GROUPS_CAL)
-    , fNumTypes(MAX_NUM_TYPES_HIT)
-    , fMaxMult(MAX_MULT_MUSLI)
-    , fNumEcorrBeta(2)
-    , fNumZ(3)
-    , fEaveVsBetaHitParams(NULL)
-    , fEcorrBetaHitParams(NULL)
-    , fZHitParams(NULL)
-    , fHit_Par(NULL)
-    , fMusliCalDataCA(NULL)
-    , fMusliHitDataCA(NULL)
-    , fFrsDataCA(NULL)
-    , fFrsSciTofCal(kFALSE)
-    , fOnline(kFALSE)
-    , fExpId(522) // s522 at 1.2 A.GeV, s509 at 400 A.MeV
-    , fDirectBeta(0.876)
-    , fIdS2(1)
-    , fIdCaveC(2)
 {
 }
 
 // Virtual R3BMusliCal2Hit: Destructor
-R3BMusliCal2Hit::~R3BMusliCal2Hit()
-{
-    R3BLOG(debug1, "R3BMusliCal2Hit: Delete instance");
-    if (fMusliCalDataCA)
-        delete fMusliCalDataCA;
-    if (fMusliHitDataCA)
-        delete fMusliHitDataCA;
-    if (fFrsDataCA)
-        delete fFrsDataCA;
-}
+R3BMusliCal2Hit::~R3BMusliCal2Hit() = default;
 
 void R3BMusliCal2Hit::SetParContainers()
 {
     // Parameter Container
-    // Reading musicHitPar from FairRuntimeDb
-    FairRuntimeDb* rtdb = FairRuntimeDb::instance();
-    R3BLOG_IF(fatal, !rtdb, "R3BMusliCal2Hit::SetParContainers(), FairRuntimeDb not found");
+    // Reading musliHitPar from FairRuntimeDb
+    auto* rtdb = FairRuntimeDb::instance();
+    R3BLOG_IF(fatal, !rtdb, "FairRuntimeDb not found");
 
     fHit_Par = dynamic_cast<R3BMusliHitPar*>(rtdb->getContainer("musliHitPar"));
     if (!fHit_Par)
     {
-        R3BLOG(error, "R3BMusliCal2Hit::SetParContainers() Could not get handle on musliHitPar container");
+        R3BLOG(error, "Could not get handle on musliHitPar container");
     }
     else
     {
-        R3BLOG(info, "R3BMusliCal2Hit::SetParContainers() musliHitPar container open");
+        R3BLOG(info, "musliHitPar container open");
     }
 
     // Reading the TGeoPar from the FairRun
     fMusliGeo_Par = dynamic_cast<R3BTGeoPar*>(rtdb->getContainer("MusliGeoPar"));
-    R3BLOG_IF(error, !fMusliGeo_Par, "R3BMusliCal2Hit::SetParContainers() Could not access to MusliGeoPar container.");
+    R3BLOG_IF(error, !fMusliGeo_Par, "Could not access to MusliGeoPar container");
 }
 
 void R3BMusliCal2Hit::SetParameters()
 {
     //--- Parameter Container ---
-    fNumGroups = fHit_Par->GetNumGroupsAnodes();
     fNumTypes = fHit_Par->GetNumTypes();
-    fMaxMult = fHit_Par->GetMaxMult();
     fNumEcorrBeta = fHit_Par->GetNumParamsEcorrBetaFit();
     fNumZ = fHit_Par->GetNumParamsZFit();
 
-    fEaveVsBetaHitParams = new TArrayD();
-    fEaveVsBetaHitParams->Set(fNumTypes);
     fEaveVsBetaHitParams = fHit_Par->GetEaveVsBetaHitParams();
-
-    fEcorrBetaHitParams = new TArrayD();
-    fEcorrBetaHitParams->Set(fNumTypes);
     fEcorrBetaHitParams = fHit_Par->GetEcorrBetaHitParams();
-
-    fZHitParams = new TArrayD();
-    fZHitParams->Set(fNumTypes);
     fZHitParams = fHit_Par->GetZHitParams();
 }
 
 // -----   Public method Init   --------------------------------------------
 InitStatus R3BMusliCal2Hit::Init()
 {
-    R3BLOG(info, "R3BMusliCal2Hit::Init()");
+    R3BLOG(info, "");
 
     // INPUT DATA
-    FairRootManager* rootManager = FairRootManager::Instance();
+    auto* rootManager = FairRootManager::Instance();
     if (!rootManager)
     {
-        R3BLOG(fatal, "R3BMusliCal2Hit::Init() FairRootManager not found.");
+        R3BLOG(fatal, "FairRootManager not found");
+        return kFATAL;
+    }
+
+    if (!fHit_Par || !fMusliGeo_Par)
+    {
+        R3BLOG(fatal, "musliHitPar or MusliGeoPar containers not found");
         return kFATAL;
     }
 
     fMusliCalDataCA = dynamic_cast<TClonesArray*>(rootManager->GetObject("MusliCalData"));
-    if (!fMusliCalDataCA)
-    {
-        R3BLOG(info, "R3BMusliCal2Hit::Init() MusliCalData not found.");
-    }
+    R3BLOG_IF(warn, !fMusliCalDataCA, "MusliCalData not found");
 
     fFrsDataCA = dynamic_cast<TClonesArray*>(rootManager->GetObject("FrsSciTofCalData"));
-    if (fFrsDataCA)
+    fFrsSciTofCal = (fFrsDataCA != nullptr);
+    if (!fFrsSciTofCal)
     {
-        fFrsSciTofCal = kTRUE;
-    }
-    else
-    {
-        fFrsSciTofCal = kFALSE;
+        R3BLOG(info, "FrsSciTofCalData not found, try FrsData");
         fFrsDataCA = dynamic_cast<TClonesArray*>(rootManager->GetObject("FrsData"));
-        if (!fFrsDataCA)
-        {
-            R3BLOG(info, "R3BMusliCal2Hit::Init() FrsSciTofCalData not found, try FrsData");
-            R3BLOG(info, "R3BMusliCal2Hit::Init() FrsData not found neither");
-        }
+        R3BLOG_IF(info, !fFrsDataCA, "FrsData not found neither");
     }
 
     // OUTPUT DATA
-    fMusliHitDataCA = new TClonesArray("R3BMusliHitData");
-    rootManager->Register("MusliHitData", "MUSLI Hit", fMusliHitDataCA, !fOnline);
-    fMusliHitDataCA->Clear();
+    fMusliHitDataCA = std::make_unique<TClonesArray>("R3BMusliHitData");
+    rootManager->Register("MusliHitData", "MUSLI Hit", fMusliHitDataCA.get(), !fOnline);
+    Reset();
 
     SetParameters();
     return kSUCCESS;
@@ -170,174 +179,136 @@ InitStatus R3BMusliCal2Hit::ReInit()
     return kSUCCESS;
 }
 
-// -----   Public method Execution   --------------------------------------------
-void R3BMusliCal2Hit::Exec(Option_t* option)
+// -----   Private method GetIncomingBeta   -------------------------------------
+Double_t R3BMusliCal2Hit::GetIncomingBeta() const
 {
-    // Reset entries in output arrays, local arrays
-    Reset();
+    const auto nHits = fFrsDataCA ? fFrsDataCA->GetEntriesFast() : 0;
 
-    // Get the Beta of the incoming beam
-    Double_t beta = fDirectBeta;
-    if (fFrsSciTofCal == kTRUE && fFrsDataCA && fFrsDataCA->GetEntriesFast() > 0)
+    if (fFrsSciTofCal && nHits > 0)
     {
-        UInt_t nHits = fFrsDataCA->GetEntriesFast();
-        for (UInt_t ihit = 0; ihit < nHits; ihit++)
+        auto beta = fDirectBeta;
+        for (Int_t ihit = 0; ihit < nHits; ihit++)
         {
-            R3BFrsSciTofCalData* hittofcal = dynamic_cast<R3BFrsSciTofCalData*>(fFrsDataCA->At(ihit));
-            if (!hittofcal)
-                continue;
-            if (hittofcal->GetDetIdSta() == fIdS2 && hittofcal->GetDetIdSto() == fIdCaveC)
+            const auto* hit = dynamic_cast<const R3BFrsSciTofCalData*>(fFrsDataCA->At(ihit));
+            if (hit && hit->GetDetIdSta() == fIdS2 && hit->GetDetIdSto() == fIdCaveC)
             {
-                beta = hittofcal->GetBeta();
+                beta = hit->GetBeta();
             }
         }
+        return beta;
     }
-    else if (fFrsDataCA && fFrsDataCA->GetEntriesFast() == 1)
+
+    if (nHits == 1)
     {
-        R3BFrsData* hit = dynamic_cast<R3BFrsData*>(fFrsDataCA->At(0));
-        if (hit)
+        const auto* hit = dynamic_cast<const R3BFrsData*>(fFrsDataCA->At(0));
+        return hit ? hit->GetBeta() : 0.;
+    }
+
+    return fDirectBeta;
+}
+
+// -----   Public method Execution   --------------------------------------------
+void R3BMusliCal2Hit::Exec(Option_t* /*option*/)
+{
+    using namespace R3B::Musli;
+
+    // Reset entries in the output array
+    Reset();
+
+    // Reading the Input -- Cal Data --
+    if (!fMusliCalDataCA || fMusliCalDataCA->GetEntriesFast() == 0)
+    {
+        return;
+    }
+
+    CalGroups groups;
+    const auto nHits = fMusliCalDataCA->GetEntriesFast();
+    for (Int_t ihit = 0; ihit < nHits; ihit++)
+    {
+        const auto* calData = dynamic_cast<const R3BMusliCalData*>(fMusliCalDataCA->At(ihit));
+        if (!calData)
         {
-            beta = hit->GetBeta();
+            continue;
+        }
+
+        const auto index = static_cast<Int_t>(calData->GetSignal()) - 1; // 0-based [0..14]
+        if (index < 0 || index >= NbGroups)
+        {
+            R3BLOG(warn, "Signal id is " << calData->GetSignal());
+            continue;
+        }
+
+        auto& group = groups[index];
+        if (group.mult == 0) // only the groups with one hit are used below
+        {
+            group.dt = calData->GetDT();
+            group.energy = calData->GetEnergy();
+        }
+        group.mult++;
+    }
+
+    // Get the Beta of the incoming beam
+    const auto beta = GetIncomingBeta();
+
+    // Calculate and fill the Output -- Hit Data --
+    for (Int_t type = 0; type < std::min(fNumTypes, NbTypes); type++)
+    {
+        const auto& anodes = AnodeTypes[type];
+
+        // Average energy of the groups of anodes with one hit
+        Double_t esum = 0.;
+        Int_t nbGroups = 0;
+        for (Int_t i = anodes.first; i < anodes.first + anodes.nbGroups; i++)
+        {
+            if (groups[i].mult == 1 && groups[i].energy > 0)
+            {
+                esum += groups[i].energy;
+                nbGroups++;
+            }
+        }
+        if (nbGroups == 0)
+        {
+            continue;
+        }
+        const Double_t eave = esum / nbGroups;
+
+        // Rough position in the center of the detector, from the two central groups
+        Double_t xpos = DefaultPos;
+        if (anodes.nbGroups == 1)
+        {
+            xpos = groups[anodes.first].dt;
         }
         else
         {
-            beta = 0.;
-        }
-    }
-
-    // Reading the Input -- Cal Data --
-    for (Int_t i = 0; i < fNumGroups; i++)
-    {
-        mult_cal[i] = 0;
-        for (Int_t j = 0; j < fMaxMult; j++)
-        {
-            dt_cal[j][i] = -1000;
-            e_cal[j][i] = 0;
-        }
-    }
-
-    Int_t signal_cal; // 0-based [0..14]
-    Int_t nHits = fMusliCalDataCA->GetEntriesFast();
-    if (nHits == 0)
-        return;
-    R3BMusliCalData** calData = new R3BMusliCalData*[nHits];
-    for (Int_t i = 0; i < nHits; i++)
-    {
-        calData[i] = dynamic_cast<R3BMusliCalData*>(fMusliCalDataCA->At(i));
-        signal_cal = calData[i]->GetSignal() - 1;
-        dt_cal[mult_cal[signal_cal]][signal_cal] = calData[i]->GetDT();
-        e_cal[mult_cal[signal_cal]][signal_cal] = calData[i]->GetEnergy();
-        mult_cal[signal_cal]++;
-    }
-
-    // Calculate and fill the Output -- Hit Data --
-    for (Int_t i = 0; i < fNumTypes; i++)
-    {
-        nba[i] = 0;
-        Esum[i] = 0;
-        eave[i] = 0;
-        e_hit[i] = 0;
-        z_hit[i] = 0;
-        x_hit[i] = -1000;
-        theta_hit[i] = -1000;
-    }
-
-    // Calculate the energy sum for fNbAnodes = 2: fSignal = [1..8]
-    for (Int_t i = 0; i < 8; i++)
-    {
-        if (mult_cal[i] == 1 && e_cal[0][i] > 0)
-        {
-            Esum[0] += e_cal[0][i];
-            nba[0]++;
-        }
-        if (mult_cal[3] == 1 && mult_cal[4] == 1)
-            x_hit[0] = 0.5 * (dt_cal[0][3] + dt_cal[0][4]);
-    }
-
-    // Calculate the energy sum for fNbAnodes = 4: fSignal = [9..12]
-    for (Int_t i = 8; i < 12; i++)
-    {
-        if (mult_cal[i] == 1 && e_cal[0][i] > 0)
-        {
-            Esum[1] += e_cal[0][i];
-            nba[1]++;
-        }
-        if (mult_cal[9] == 1 && mult_cal[10] == 1)
-            x_hit[1] = 0.5 * (dt_cal[0][9] + dt_cal[0][10]);
-    }
-
-    // Calculate the energy sum for fNbAnodes = 8: fSignal = [13,14]
-    for (Int_t i = 12; i < 14; i++)
-    {
-        if (mult_cal[i] == 1 && e_cal[0][i] > 0)
-        {
-            Esum[2] += e_cal[0][i];
-            nba[2]++;
-        }
-        if (mult_cal[12] == 1 && mult_cal[13] == 1)
-            x_hit[2] = 0.5 * (dt_cal[0][12] + dt_cal[0][13]);
-    }
-
-    // Calculate the energy sum for fNbAnodes = 16: fSignal = [15]
-    if (mult_cal[14] == 1 && e_cal[0][14] > 0)
-    {
-        Esum[3] = e_cal[0][14];
-        nba[3] = 1;
-        x_hit[3] = dt_cal[0][14];
-    }
-
-    for (Int_t type = 1; type <= fNumTypes; type++)
-    {
-        // Calculate theta value only if type = 1, exclude first and last pairs of anodes
-        if (type == 1 && nba[type - 1] == 8)
-        { // one ion only along the full Z path in the music
-
-            Double_t musliZpos[6];
-            Double_t musliXpos[6];
-            for (int i = 0; i < 6; i++)
+            const auto& left = groups[anodes.first + anodes.nbGroups / 2 - 1];
+            const auto& right = groups[anodes.first + anodes.nbGroups / 2];
+            if (left.mult == 1 && right.mult == 1)
             {
-                // GetPosZ() gives the center of the chamber in cm
-                // width of one anode is 25. mm -> one pair is 50.
-                // starts the theta calculation in the middle of the second pair
-                //                              i.e.  125 mm. upstream GetPosZ()
-                musliZpos[i] = fMusliGeo_Par->GetPosZ() * 10. - 125. + i * 50.; // [mm]
-                musliXpos[i] = dt_cal[0][i + 1];                                // only mult_cal[i] == 1 is selected
+                xpos = 0.5 * (left.dt + right.dt);
             }
-            TVectorD VectX;
-            VectX.Use(6, musliXpos);
-            TVectorD VectZ;
-            VectZ.Use(6, musliZpos);
-            TMatrixD MatXZ(6, 2);
-            TMatrixDColumn(MatXZ, 0) = 1.0;
-            TMatrixDColumn(MatXZ, 1) = VectZ;
-            TDecompSVD svdFit(MatXZ);
-            Bool_t bFit;
-            const TVectorD VectSvdFit = svdFit.Solve(VectX, bFit);
-            theta_hit[type - 1] = TMath::ATan(VectSvdFit[1]);
         }
 
-        if (nba[type - 1] > 0)
+        // Theta only for type = 1 and one ion only along the full Z path in the music
+        Double_t theta = DefaultPos;
+        if (type == 0 && nbGroups == anodes.nbGroups)
         {
-            eave[type - 1] = Esum[type - 1] / nba[type - 1];
-            e_hit[type - 1] = eave[type - 1] * fEaveVsBetaHitParams->GetAt(type - 1) /
-                              BetaCorr_std(beta,
-                                           fEcorrBetaHitParams->GetAt((type - 1) * fNumEcorrBeta),
-                                           fEcorrBetaHitParams->GetAt((type - 1) * fNumEcorrBeta + 1));
+            theta = CalculateTheta(groups, fMusliGeo_Par->GetPosZ());
         }
-        if (e_hit[type - 1] > 0)
+
+        // Correct the energy with the velocity and get the atomic number
+        const Double_t energy = eave * fEaveVsBetaHitParams->GetAt(type) /
+                                BetaCorr_std(beta,
+                                             fEcorrBetaHitParams->GetAt(type * fNumEcorrBeta),
+                                             fEcorrBetaHitParams->GetAt(type * fNumEcorrBeta + 1));
+        if (energy > 0)
         {
-            z_hit[type - 1] = SqrtE2Z(sqrt(e_hit[type - 1]),
-                                      fZHitParams->GetAt((type - 1) * fNumZ),
-                                      fZHitParams->GetAt((type - 1) * fNumZ + 1),
-                                      fZHitParams->GetAt((type - 1) * fNumZ + 2));
-            AddHitData(type, e_hit[type - 1], z_hit[type - 1], x_hit[type - 1], theta_hit[type - 1]);
+            const auto charge = SqrtE2Z(std::sqrt(energy),
+                                        fZHitParams->GetAt(type * fNumZ),
+                                        fZHitParams->GetAt(type * fNumZ + 1),
+                                        fZHitParams->GetAt(type * fNumZ + 2));
+            AddHitData(type + 1, energy, charge, xpos, theta);
         }
     }
-
-    if (calData)
-        delete[] calData;
-
-    return;
 }
 
 // -----   Public method Reset   ------------------------------------------------
@@ -345,16 +316,21 @@ void R3BMusliCal2Hit::Reset()
 {
     R3BLOG(debug1, "Clearing MusliHitData Structure");
     if (fMusliHitDataCA)
+    {
         fMusliHitDataCA->Clear();
+    }
 }
 
-// -----   Private method AddCalData  --------------------------------------------
-R3BMusliHitData* R3BMusliCal2Hit::AddHitData(UInt_t type, Double_t e, Double_t z, Double_t x, Double_t theta)
+// -----   Private method AddHitData  --------------------------------------------
+R3BMusliHitData* R3BMusliCal2Hit::AddHitData(UInt_t type,
+                                             Double_t energy,
+                                             Double_t charge,
+                                             Double_t xpos,
+                                             Double_t theta)
 {
-    // It fills the R3BMusliCalData
-    TClonesArray& clref = *fMusliHitDataCA;
-    Int_t size = clref.GetEntriesFast();
-    return new (clref[size]) R3BMusliHitData(type, e, z, x, theta);
+    // It fills the R3BMusliHitData
+    auto& clref = *fMusliHitDataCA;
+    return new (clref[clref.GetEntriesFast()]) R3BMusliHitData(type, energy, charge, xpos, theta);
 }
 
-ClassImp(R3BMusliCal2Hit);
+ClassImp(R3BMusliCal2Hit)

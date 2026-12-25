@@ -13,19 +13,19 @@
 
 #pragma once
 
-#include "TArrayF.h"
+#include <FairTask.h>
 
-#include "FairTask.h"
-#include "R3BMusliCalData.h"
-#include "R3BMusliMappedData.h"
+#include <Rtypes.h>
+#include <TArrayF.h>
+#include <TClonesArray.h>
+#include <memory>
 
-class TClonesArray;
-class R3BMusliCalPar;
 class R3BEventHeader;
+class R3BMusliCalData;
+class R3BMusliCalPar;
 
 class R3BMusliMapped2Cal : public FairTask
 {
-
   public:
     /** Default constructor **/
     R3BMusliMapped2Cal();
@@ -34,68 +34,69 @@ class R3BMusliMapped2Cal : public FairTask
     R3BMusliMapped2Cal(const char* name, Int_t iVerbose = 1);
 
     /** Destructor **/
-    virtual ~R3BMusliMapped2Cal();
+    ~R3BMusliMapped2Cal() override;
 
     /** Virtual method Exec **/
-    virtual void Exec(Option_t* option);
+    void Exec(Option_t* /*option*/) override;
 
     /** Virtual method Reset **/
     virtual void Reset();
 
-    virtual void SetParContainers();
+    void SetParContainers() override;
 
     // Fair specific
     /** Virtual method Init **/
-    virtual InitStatus Init();
+    InitStatus Init() override;
 
     /** Virtual method ReInit **/
-    virtual InitStatus ReInit();
+    InitStatus ReInit() override;
 
     /** Accessor to select online mode **/
     void SetOnline(Bool_t option) { fOnline = option; }
 
-    void SetLosMusWindow(Double_t min, Double_t max)
-    {
-        winL = min;
-        winR = max;
-        fUseMultHit = kTRUE;
-    }
-
-    void SetDTrawMusWindow(Double_t min, Double_t max)
-    {
-        winL = min;
-        winR = max;
-        fUseMultHit = kTRUE;
-    }
+    /** Window to select the good Tref hit, it switches on the analysis of the multi-hit events.
+     *  NOTE: both methods set the same window **/
+    void SetLosMusWindow(Double_t min, Double_t max) { SetMultHitWindow(min, max); }
+    void SetDTrawMusWindow(Double_t min, Double_t max) { SetMultHitWindow(min, max); }
 
   private:
     void SetParameters();
 
-    Int_t fNumSignals;
-    Int_t fNumGroupsAnodes;
-    Int_t fNumParamsEneFit;
-    Int_t fNumParamsPosFit;
-    Int_t fMaxMult;
-    Int_t fNumParamsMultHit;
-    TArrayF* fEneCalParams;
-    TArrayF* fPosCalParams;
-    TArrayF* fMultHitCalParams;
-    Double_t winL;
-    Double_t winR;
+    void SetMultHitWindow(Double_t min, Double_t max)
+    {
+        fWinL = min;
+        fWinR = max;
+        fUseMultHit = true;
+    }
 
-    Bool_t fUseMultHit;
-    R3BEventHeader* fHeader;          // Event header
-    R3BMusliCalPar* fCal_Par;         /**< Parameter container. > */
-    TClonesArray* fMusliMappedDataCA; /**< Array with Musli Mapped-input data. >*/
-    TClonesArray* fMusliCalDataCA;    /**< Array with Musli Cal-output data. >*/
-
-    Bool_t fOnline; // Don't store data for online
+    /** Calibrates one hit and stores it if the energy is positive. The group is 0-based **/
+    void CalibrateHit(Int_t group, Double_t dtraw, Double_t eraw);
 
     /** Private method AddCalData **/
     //** Adds a MusliCalData to the anodeCalCollection
-    R3BMusliCalData* AddCalData(UInt_t signal, Double_t dt, Double_t e);
+    R3BMusliCalData* AddCalData(UInt_t signal, Double_t dt, Double_t energy);
+
+    Int_t fNumSignals = 18;
+    Int_t fNumGroupsAnodes = 15;
+    Int_t fNumParamsEneFit = 2;
+    Int_t fNumParamsPosFit = 2;
+    Int_t fNumParamsMultHit = 2; // lower and upper limits of the drift time
+    Int_t fMaxMult = 20;
+    Double_t fWinL = 0.;
+    Double_t fWinR = 0.;
+    Bool_t fUseMultHit = false;
+    Bool_t fOnline = false; // Don't store data for online
+
+    const TArrayF* fEneCalParams = nullptr;     //! owned by the parameter container
+    const TArrayF* fPosCalParams = nullptr;     //! owned by the parameter container
+    const TArrayF* fMultHitCalParams = nullptr; //! owned by the parameter container
+
+    R3BEventHeader* fHeader = nullptr;             //! Event header
+    R3BMusliCalPar* fCal_Par = nullptr;            //! Parameter container
+    TClonesArray* fMusliMappedDataCA = nullptr;    //! Array with Musli Mapped-input data
+    std::unique_ptr<TClonesArray> fMusliCalDataCA; //! Array with Musli Cal-output data
 
   public:
     // Class definition
-    ClassDef(R3BMusliMapped2Cal, 1)
+    ClassDefOverride(R3BMusliMapped2Cal, 2);
 };

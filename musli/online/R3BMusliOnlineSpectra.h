@@ -13,22 +13,24 @@
 
 #pragma once
 
-#include "FairTask.h"
-#include "TCanvas.h"
-#include "TH1.h"
-#include "TH2F.h"
-#include "TMath.h"
-#include <array>
-#include <cstdlib>
-#include <fstream>
-#include <iostream>
-#include <sstream>
+#include <FairTask.h>
 
+#include <Rtypes.h>
+#include <TString.h>
+#include <vector>
+
+class TCanvas;
 class TClonesArray;
-class R3BEventHeader;
+class TH1;
+class TH1D;
+class TH1F;
+class TH1I;
+class TH2D;
+class TH2F;
+class TH2I;
 
 /**
- * This tasks reads MusIC data and plots online histograms
+ * This task reads MUSLI data (MUSIC light ion) and plots online histograms
  */
 class R3BMusliOnlineSpectra : public FairTask
 {
@@ -51,7 +53,7 @@ class R3BMusliOnlineSpectra : public FairTask
      * Destructor.
      * Frees the memory used by the object.
      */
-    virtual ~R3BMusliOnlineSpectra();
+    ~R3BMusliOnlineSpectra() override = default;
 
     /**
      * Method for task initialization.
@@ -59,27 +61,27 @@ class R3BMusliOnlineSpectra : public FairTask
      * the event loop.
      * @return Initialization status. kSUCCESS, kERROR or kFATAL.
      */
-    virtual InitStatus Init();
+    InitStatus Init() override;
 
     /**
      * Method for event loop implementation.
      * Is called by the framework every time a new event is read.
      * @param option an execution option.
      */
-    virtual void Exec(Option_t* option);
+    void Exec(Option_t* /*option*/) override;
 
     /**
      * A method for finish of processing of an event.
      * Is called by the framework for each event after executing
      * the tasks.
      */
-    virtual void FinishEvent();
+    void FinishEvent() override;
 
     /**
      * Method for finish of the task execution.
      * Is called by the framework after processing the event loop.
      */
-    virtual void FinishTask();
+    void FinishTask() override;
 
     /**
      * Methods to clean histograms.
@@ -87,107 +89,59 @@ class R3BMusliOnlineSpectra : public FairTask
     virtual void Reset_Histo();
 
   private:
-    TClonesArray* fMapItemsMusli; /**< Array with mapped items. */
-    TClonesArray* fCalItemsMusli; /**< Array with cal items. */
-    TClonesArray* fHitItemsMusli; /**< Array with hit items. */
+    void CreateMappedHistos();
+    void CreateCalHistos();
+    void CreateHitHistos();
 
-    // check for trigger should be done globally (somewhere else)
-    R3BEventHeader* header; /**< Event header.      */
-    Int_t fNEvents;         /**< Event counter.     */
+    void FillMappedHistos();
+    void FillCalHistos();
+    void FillHitHistos();
 
-    // Canvas at MAPPED level
-    TCanvas* cMusliMap_Mult;
+    /** Draws the histogram and adds it to the list of histograms to be reset **/
+    void AddHist(TCanvas* canvas, Int_t pad, TH1* hist, const char* xTitle, const char* yTitle);
 
-    TCanvas* cMusliMap_E2;
-    TCanvas* cMusliMap_E4;
-    TCanvas* cMusliMap_E8;
-    TCanvas* cMusliMap_E16;
+    TClonesArray* fMapItemsMusli = nullptr; //! Array with mapped items
+    TClonesArray* fCalItemsMusli = nullptr; //! Array with cal items
+    TClonesArray* fHitItemsMusli = nullptr; //! Array with hit items
 
-    TCanvas* cMusliMap_EvsE2;
-    TCanvas* cMusliMap_EvsE4;
-    TCanvas* cMusliMap_EvsE8;
+    Int_t fNEvents = 0; // Event counter
 
-    TCanvas* cMusliMap_DT2;
-    TCanvas* cMusliMap_DT4;
-    TCanvas* cMusliMap_DT8;
-    TCanvas* cMusliMap_DT16;
-
-    TCanvas* cMusliMap_DTvsDT2;
-    TCanvas* cMusliMap_DTvsDT4;
-    TCanvas* cMusliMap_DTvsDT8;
-
-    TCanvas* cMusliMap_EvsDT2;
-    TCanvas* cMusliMap_EvsDT4;
-    TCanvas* cMusliMap_EvsDT8;
-    TCanvas* cMusliMap_EvsDT16;
-
-    TCanvas* cMusliMap_Emean;
-
-    TCanvas* cMusliMap_DeltaDT;
-
-    TCanvas* cMusliMap_TchTtrig;
-
-    // Canvas at CAL level
-    TCanvas* cMusliCal_Mult;
-
-    TCanvas* cMusliCal_E2;
-    TCanvas* cMusliCal_E4;
-    TCanvas* cMusliCal_E8;
-    TCanvas* cMusliCal_E16;
-
-    TCanvas* cMusliCal_DT2;
-    TCanvas* cMusliCal_DT4;
-    TCanvas* cMusliCal_DT8;
-    TCanvas* cMusliCal_DT16;
-
-    // Canvas at HIT level
-    TCanvas* cMusliHit_E;
-    TCanvas* cMusliHit_Z;
-    TCanvas* cMusliHit_Theta;
-    TCanvas* cMusliHit_EvsX;
-    TCanvas* cMusliHit_ZvsX;
-    TCanvas* cMusliHit_EvsTheta;
-    TCanvas* cMusliHit_ZvsTheta;
+    // Canvases and histograms are owned by ROOT
+    std::vector<TCanvas*> fMapCanvas;   //! Canvases at MAPPED level
+    std::vector<TCanvas*> fCalCanvas;   //! Canvases at CAL level
+    std::vector<TCanvas*> fHitCanvas;   //! Canvases at HIT level
+    std::vector<TCanvas*> fHitCanvas2D; //! Correlations at HIT level, not stored in the output file
+    std::vector<TH1*> fHistos;          //! All the histograms
 
     // Histograms for Mapped data
-    TH1I* fh1_Muslimap_mult;
-    TH2I* fh2_Muslimap_mult;
-
-    TH1I* fh1_Muslimap_E[15];
-    TH2I* fh2_Muslimap_EvsE[14];
-    TH1I* fh1_Muslimap_DT[15];
-    TH2I* fh2_Muslimap_DTvsDT[14];
-    TH2I* fh2_Muslimap_EvsDT[15];
-
-    TH1F* fh1_Muslimap_Emean2;
-    TH1F* fh1_Muslimap_Emean4;
-    TH1F* fh1_Muslimap_Emean8;
-    TH2F* fh2_Muslimap_Emean2vsEmean4;
-    TH2F* fh2_Muslimap_Emean2vsEmean8;
-    TH2F* fh2_Muslimap_Emean2vsE16;
-    TH2F* fh2_Muslimap_Emean4vsEmean8;
-    TH2F* fh2_Muslimap_Emean4vsE16;
-    TH2F* fh2_Muslimap_Emean8vsE16;
-
-    TH1I* fh1_Muslimap_DeltaDT;
-
-    TH1D* fh1_Muslimap_TchTtrig[16];
+    TH1I* fh1_Muslimap_mult = nullptr;            //!
+    TH2I* fh2_Muslimap_mult = nullptr;            //!
+    std::vector<TH1I*> fh1_Muslimap_E;            //! one per group of anodes
+    std::vector<TH1I*> fh1_Muslimap_DT;           //! one per group of anodes
+    std::vector<TH2I*> fh2_Muslimap_EvsDT;        //! one per group of anodes
+    std::vector<TH2I*> fh2_Muslimap_EvsE;         //! one per pair of consecutive groups of the same type
+    std::vector<TH2I*> fh2_Muslimap_DTvsDT;       //! one per pair of consecutive groups of the same type
+    std::vector<TH1F*> fh1_Muslimap_Emean;        //! for the types with 2, 4 and 8 anodes
+    std::vector<TH2F*> fh2_Muslimap_EmeanVsEmean; //! one per pair of types
+    TH1I* fh1_Muslimap_DeltaDT = nullptr;         //!
+    std::vector<TH1D*> fh1_Muslimap_TchTtrig;     //! one per group of anodes
+    TH1D* fh1_Muslimap_TrefTtrig = nullptr;       //!
 
     // Histograms for Cal data
-    TH1I* fh1_Muslical_mult;
-    TH2I* fh2_Muslical_mult;
-    TH1D* fh1_Muslical_E[15];
-    TH1D* fh1_Muslical_DT[15];
+    TH1I* fh1_Muslical_mult = nullptr;  //!
+    TH2I* fh2_Muslical_mult = nullptr;  //!
+    std::vector<TH1D*> fh1_Muslical_E;  //! one per group of anodes
+    std::vector<TH1D*> fh1_Muslical_DT; //! one per group of anodes
 
-    // Histrograms for Hit data
-    TH1D* fh1_Muslihit_E[4];
-    TH1D* fh1_Muslihit_Z[4];
-    TH1D* fh1_Muslihit_Theta;
-    TH2D* fh2_Muslihit_EvsX[4];
-    TH2D* fh2_Muslihit_ZvsX[4];
-    TH2D* fh2_Muslihit_EvsTheta[4];
-    TH2D* fh2_Muslihit_ZvsTheta[4];
+    // Histograms for Hit data
+    std::vector<TH1D*> fh1_Muslihit_E;        //! one per type of anodes
+    std::vector<TH1D*> fh1_Muslihit_Z;        //! one per type of anodes
+    std::vector<TH2D*> fh2_Muslihit_EvsX;     //! one per type of anodes
+    std::vector<TH2D*> fh2_Muslihit_ZvsX;     //! one per type of anodes
+    std::vector<TH2D*> fh2_Muslihit_EvsTheta; //! one per type of anodes
+    std::vector<TH2D*> fh2_Muslihit_ZvsTheta; //! one per type of anodes
+    TH1D* fh1_Muslihit_Theta = nullptr;       //!
 
   public:
-    ClassDef(R3BMusliOnlineSpectra, 1)
+    ClassDefOverride(R3BMusliOnlineSpectra, 2)
 };

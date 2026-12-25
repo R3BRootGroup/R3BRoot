@@ -11,15 +11,16 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-#ifndef R3BMusliMapped2CalPar_H
-#define R3BMusliMapped2CalPar_H 1
+#pragma once
 
-#include "FairTask.h"
-#include "TGraph.h"
-#include "TH1F.h"
-#include "TH2D.h"
+#include <FairTask.h>
+
+#include <Rtypes.h>
+#include <TString.h>
+#include <vector>
 
 class TClonesArray;
+class TH2D;
 class R3BMusliCalPar;
 class R3BTGeoPar;
 
@@ -36,21 +37,21 @@ class R3BMusliMapped2CalPar : public FairTask
                           const TString& namedetb = "Mwpc0");
 
     /** Destructor **/
-    virtual ~R3BMusliMapped2CalPar();
+    ~R3BMusliMapped2CalPar() override = default;
 
     /** Virtual method Exec **/
-    virtual void Exec(Option_t* option);
+    void Exec(Option_t* /*option*/) override;
 
     /** Virtual method FinishTask **/
-    virtual void FinishTask();
+    void FinishTask() override;
 
-    virtual void SetParContainers();
+    void SetParContainers() override;
 
     /** Virtual method Init **/
-    virtual InitStatus Init();
+    InitStatus Init() override;
 
     /** Virtual method ReInit **/
-    virtual InitStatus ReInit();
+    InitStatus ReInit() override;
 
     /** Method to set up the limits for fit **/
     void SetFitLimits(Int_t min, Int_t max)
@@ -65,44 +66,34 @@ class R3BMusliMapped2CalPar : public FairTask
     void SetMinStatistics(Int_t n) { fMinStatistics = n; }
     void SetNumParamsEneFit(Int_t n) { fNumParamsEneFit = n; }
     void SetNumParamsPosFit(Int_t n) { fNumParamsPosFit = n; }
+
+    /** Position calibration: fits X (extrapolated from the MWPCs) vs raw drift time **/
     virtual void CalculatePosCalPar();
-    // virtual void CalculateEneCalPar();
 
   private:
-    Int_t fNumSignals;
-    Int_t fNumGroupsAnodes;
-    Int_t fMaxMult;
-    Int_t fMinStatistics;
-    Int_t fNumParamsEneFit;
-    Int_t fNumParamsPosFit;
-    Int_t fLim_DTrawMin;
-    Int_t fLim_DTrawMax;
-    TArrayF* EneCalParams; // for energy loss alignment
-    TArrayF* PosCalParams; // for position calibration (interpolation from Mw)
+    Int_t fNumSignals = 18;
+    Int_t fNumGroupsAnodes = 15;
+    Int_t fMaxMult = 20;
+    Int_t fMinStatistics = 1000;
+    Int_t fNumParamsEneFit = 2;
+    Int_t fNumParamsPosFit = 2;
+    Int_t fLim_DTrawMin = 0;
+    Int_t fLim_DTrawMax = 24000;
 
     TString fNameDetA;
     TString fNameDetB;
 
-    Int_t multMap[18];         // mapped data
-    Double_t fEneMap[20][18];  // mapped data
-    Double_t fTimeMap[20][18]; // mapped data
+    R3BMusliCalPar* fCal_Par = nullptr;         //! Parameter container
+    R3BTGeoPar* fMusliGeo_Par = nullptr;        //! Musli geometry
+    R3BTGeoPar* fMwAGeo_Par = nullptr;          //! Geometry of the first Mwpc
+    R3BTGeoPar* fMwBGeo_Par = nullptr;          //! Geometry of the second Mwpc
+    TClonesArray* fMusliMappedDataCA = nullptr; //! Array with Musli Mapped-input data
+    TClonesArray* fMwAHitDataCA = nullptr;      //! Array with the hits of the first Mwpc
+    TClonesArray* fMwBHitDataCA = nullptr;      //! Array with the hits of the second Mwpc
 
-    Double_t fXA; // hit data of MwA
-    Double_t fXB; // hit data of MwB
-
-    R3BMusliCalPar* fCal_Par; /**< Parameter container. >*/
-    R3BTGeoPar* fMusliGeo_Par;
-    R3BTGeoPar* fMwAGeo_Par;
-    R3BTGeoPar* fMwBGeo_Par;
-    TClonesArray* fMusliMappedDataCA; /**< Array with Musli Mapped-input data. >*/
-    TClonesArray* fMwAHitDataCA;      /**< Array with hit items. */
-    TClonesArray* fMwBHitDataCA;      /**< Array with hit items. */
-
-    TH2D** fh2_XvsDT;
+    std::vector<TH2D*> fh2_XvsDT; //! One per group of anodes, owned by ROOT
 
   public:
     // Class definition
-    ClassDef(R3BMusliMapped2CalPar, 1)
+    ClassDefOverride(R3BMusliMapped2CalPar, 2);
 };
-
-#endif
