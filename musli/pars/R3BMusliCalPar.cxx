@@ -14,24 +14,28 @@
 #include "R3BMusliCalPar.h"
 #include "R3BLogger.h"
 
-#include "FairDetParIo.h"
-#include "FairLogger.h"
-#include "FairParamList.h"
+#include <FairLogger.h>
+#include <FairParamList.h>
 
-#include "TArrayF.h"
-#include "TArrayI.h"
-#include "TMath.h"
-#include "TString.h"
+namespace
+{
+    // Prints the parameters of all the groups of anodes
+    void PrintFitParams(const TArrayF& params, Int_t nbGroups, Int_t nbParams)
+    {
+        for (Int_t group = 0; group < nbGroups; group++)
+        {
+            LOG(info) << "Group of Anodes number: " << group + 1;
+            for (Int_t par = 0; par < nbParams; par++)
+            {
+                LOG(info) << "FitParam(" << par << ") = " << params.GetAt(group * nbParams + par);
+            }
+        }
+    }
+} // namespace
 
 // ---- Standard Constructor ---------------------------------------------------
 R3BMusliCalPar::R3BMusliCalPar(const char* name, const char* title, const char* context)
     : FairParGenericSet(name, title, context)
-    , fNumSignals(18)
-    , fNumGroupsAnodes(15)
-    , fNumParamsEneFit(2)
-    , fNumParamsPosFit(2)
-    , fNumParamsMultHit(2)
-    , fMaxMult(20)
 {
     fIn_use = new TArrayI(fNumSignals);
     fEneCalParams = new TArrayF(fNumGroupsAnodes * fNumParamsEneFit);
@@ -42,15 +46,10 @@ R3BMusliCalPar::R3BMusliCalPar(const char* name, const char* title, const char* 
 // ----  Destructor ------------------------------------------------------------
 R3BMusliCalPar::~R3BMusliCalPar()
 {
-    clear();
-    if (fIn_use)
-        delete fIn_use;
-    if (fEneCalParams)
-        delete fEneCalParams;
-    if (fPosCalParams)
-        delete fPosCalParams;
-    if (fMultHitCalParams)
-        delete fMultHitCalParams;
+    delete fIn_use;
+    delete fEneCalParams;
+    delete fPosCalParams;
+    delete fMultHitCalParams;
 }
 
 // ----  Method clear ----------------------------------------------------------
@@ -80,20 +79,15 @@ void R3BMusliCalPar::putParams(FairParamList* list)
     fIn_use->Set(fNumGroupsAnodes);
     list->add("musliInUsePar", *fIn_use);
 
-    Int_t array_e = fNumGroupsAnodes * fNumParamsEneFit;
-    LOG(info) << "Array size for musli energy calibration: " << array_e;
-    fEneCalParams->Set(array_e);
-    list->add("musliEneCalPar", *fEneCalParams);
-
-    Int_t array_pos = fNumGroupsAnodes * fNumParamsPosFit;
-    LOG(info) << "Array size  musli position calibration: " << array_pos;
-    fPosCalParams->Set(array_pos);
-    list->add("musliPosCalPar", *fPosCalParams);
-
-    Int_t array_mult = fNumGroupsAnodes * fNumParamsMultHit;
-    LOG(info) << "Array size  musli Multi hit calibration: " << array_mult;
-    fMultHitCalParams->Set(array_pos);
-    list->add("musliMultHitCalPar", *fMultHitCalParams);
+    const auto addArray = [list](const char* name, TArrayF& params, Int_t size)
+    {
+        LOG(info) << "Array size of " << name << ": " << size;
+        params.Set(size);
+        list->add(name, params);
+    };
+    addArray("musliEneCalPar", *fEneCalParams, fNumGroupsAnodes * fNumParamsEneFit);
+    addArray("musliPosCalPar", *fPosCalParams, fNumGroupsAnodes * fNumParamsPosFit);
+    addArray("musliMultHitCalPar", *fMultHitCalParams, fNumGroupsAnodes * fNumParamsMultHit);
 }
 
 // ----  Method getParams ------------------------------------------------------
@@ -106,74 +100,48 @@ Bool_t R3BMusliCalPar::getParams(FairParamList* list)
         return kFALSE;
     }
 
-    if (!list->fill("musliNumSignalsPar", &fNumSignals))
+    const auto fill = [list](const char* name, auto* value)
     {
-        LOG(error) << "Could not initialize musliNumSignalsPar";
-        return kFALSE;
-    }
+        const bool found = list->fill(name, value);
+        if (!found)
+        {
+            LOG(error) << "Could not initialize " << name;
+        }
+        return found;
+    };
 
-    if (!list->fill("musliNumGroupsAnodesPar", &fNumGroupsAnodes))
+    if (!fill("musliNumSignalsPar", &fNumSignals) || !fill("musliNumGroupsAnodesPar", &fNumGroupsAnodes) ||
+        !fill("musliMaxMultPar", &fMaxMult) || !fill("musliNumParamsEneFitPar", &fNumParamsEneFit) ||
+        !fill("musliNumParamsPosFitPar", &fNumParamsPosFit))
     {
-        LOG(error) << "Could not initialize musliNumGroupsAnodesPar";
-        return kFALSE;
-    }
-
-    if (!list->fill("musliMaxMultPar", &fMaxMult))
-    {
-        LOG(error) << "Could not initialize musliMaxMultPar";
-        return kFALSE;
-    }
-
-    if (!list->fill("musliNumParamsEneFitPar", &fNumParamsEneFit))
-    {
-        LOG(error) << "Could not initialize musliNumParamsEneFit";
-        return kFALSE;
-    }
-
-    if (!list->fill("musliNumParamsPosFitPar", &fNumParamsPosFit))
-    {
-        LOG(error) << "Could not initialize musliNumParamsPosFitPar";
         return kFALSE;
     }
 
     fIn_use->Set(fNumGroupsAnodes);
-    if (!(list->fill("musliInUsePar", fIn_use)))
+    if (!fill("musliInUsePar", fIn_use))
     {
-        LOG(error) << "Could not initialize musliInUsePar ";
         return kFALSE;
     }
 
-    Int_t array_e = fNumGroupsAnodes * fNumParamsEneFit;
-    fEneCalParams->Set(array_e);
-    if (!(list->fill("musliEneCalPar", fEneCalParams)))
+    fEneCalParams->Set(fNumGroupsAnodes * fNumParamsEneFit);
+    if (!fill("musliEneCalPar", fEneCalParams))
     {
-        LOG(error) << "Could not initialize musliEneCalPar";
         return kFALSE;
     }
 
-    Int_t array_pos = fNumGroupsAnodes * fNumParamsPosFit;
-    fPosCalParams->Set(array_pos);
-    if (!(list->fill("musliPosCalPar", fPosCalParams)))
+    fPosCalParams->Set(fNumGroupsAnodes * fNumParamsPosFit);
+    if (!fill("musliPosCalPar", fPosCalParams))
     {
-        LOG(error) << "Could not initialize musliPosCalPar";
         return kFALSE;
     }
 
-    if (!list->fill("musliNumParamsMultHitPar", &fNumParamsMultHit))
+    if (!fill("musliNumParamsMultHitPar", &fNumParamsMultHit))
     {
-        LOG(error) << "Could not initialize musliNumParamsMultHitPar";
         return kFALSE;
     }
 
-    Int_t array_mult = fNumGroupsAnodes * fNumParamsMultHit;
-    fMultHitCalParams->Set(array_mult);
-    if (!(list->fill("musliMultHitCalPar", fMultHitCalParams)))
-    {
-        LOG(error) << "Could not initialize musliMultHitCalPar";
-        return kFALSE;
-    }
-
-    return kTRUE;
+    fMultHitCalParams->Set(fNumGroupsAnodes * fNumParamsMultHit);
+    return fill("musliMultHitCalPar", fMultHitCalParams);
 }
 
 // ----  Method print ----------------------------------------------------------
@@ -188,36 +156,15 @@ void R3BMusliCalPar::printParams()
 
     R3BLOG(info, "Musli anode parameters for energy calibration");
     R3BLOG(info, "Nb of energy parameter per signal: " << fNumParamsEneFit);
-    for (Int_t i = 0; i < fNumGroupsAnodes; i++)
-    {
-        LOG(info) << "Group of Anodes number: " << i + 1;
-        for (Int_t j = 0; j < fNumParamsEneFit; j++)
-        {
-            LOG(info) << "FitParam(" << j << ") = " << fEneCalParams->GetAt(i * fNumParamsEneFit + j);
-        }
-    }
+    PrintFitParams(*fEneCalParams, fNumGroupsAnodes, fNumParamsEneFit);
 
     R3BLOG(info, "Musli anode parameters for position calibration");
     R3BLOG(info, "Nb of position parameter per signal: " << fNumParamsPosFit);
-    for (Int_t i = 0; i < fNumGroupsAnodes; i++)
-    {
-        LOG(info) << "Group of Anodes number: " << i + 1;
-        for (Int_t j = 0; j < fNumParamsPosFit; j++)
-        {
-            LOG(info) << "FitParam(" << j << ") = " << fPosCalParams->GetAt(i * fNumParamsPosFit + j);
-        }
-    }
+    PrintFitParams(*fPosCalParams, fNumGroupsAnodes, fNumParamsPosFit);
 
     R3BLOG(info, "Musli anode parameters for multi hit calibration");
     R3BLOG(info, "Nb of multi hit parameter per signal: " << fNumParamsMultHit);
-    for (Int_t i = 0; i < fNumGroupsAnodes; i++)
-    {
-        LOG(info) << "Group of Anodes number: " << i + 1;
-        for (Int_t j = 0; j < fNumParamsMultHit; j++)
-        {
-            LOG(info) << "FitParam(" << j << ") = " << fMultHitCalParams->GetAt(i * fNumParamsMultHit + j);
-        }
-    }
+    PrintFitParams(*fMultHitCalParams, fNumGroupsAnodes, fNumParamsMultHit);
 }
 
-ClassImp(R3BMusliCalPar);
+ClassImp(R3BMusliCalPar)

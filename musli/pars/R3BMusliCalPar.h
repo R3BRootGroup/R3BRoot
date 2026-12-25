@@ -11,16 +11,13 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-#ifndef R3BMusliCalPar_H
-#define R3BMusliCalPar_H 1
+#pragma once
 
-#include "FairParGenericSet.h"
+#include <FairParGenericSet.h>
 
-#include "TArrayF.h"
-#include "TArrayI.h"
 #include <Rtypes.h>
-#include <stdint.h>
-#include <vector>
+#include <TArrayF.h>
+#include <TArrayI.h>
 
 class FairParamList;
 
@@ -33,32 +30,36 @@ class R3BMusliCalPar : public FairParGenericSet
                    const char* context = "MusliCalParContext");
 
     /** Destructor **/
-    virtual ~R3BMusliCalPar();
+    ~R3BMusliCalPar() override;
+
+    // Do not allow copy or assignment
+    R3BMusliCalPar(const R3BMusliCalPar&) = delete;
+    R3BMusliCalPar& operator=(const R3BMusliCalPar&) = delete;
 
     /** Method to reset all parameters **/
-    virtual void clear();
+    void clear() override;
 
     /** Method to store all parameters using FairRuntimeDB **/
-    virtual void putParams(FairParamList* list);
+    void putParams(FairParamList* list) override;
 
     /** Method to retrieve all parameters using FairRuntimeDB**/
-    Bool_t getParams(FairParamList* list);
+    Bool_t getParams(FairParamList* list) override;
 
     /** Method to print values of parameters to the standard output **/
-    virtual void print();
-    void printParams();
+    void print() override;
+    void printParams() override;
 
     /** Accessor functions **/
-    const Int_t GetNumSignals() { return fNumSignals; }
-    const Int_t GetNumGroupsAnodes() { return fNumGroupsAnodes; }
-    const Int_t GetNumParamsEneFit() { return fNumParamsEneFit; }
-    const Int_t GetNumParamsPosFit() { return fNumParamsPosFit; }
-    const Int_t GetNumParamsMulHit() { return fNumParamsMultHit; }
-    const Int_t GetMaxMult() { return fMaxMult; }
-    const Int_t GetInUse(Int_t signal) { return fIn_use->GetAt(signal - 1); }
-    TArrayF* GetEneCalParams() { return fEneCalParams; }
-    TArrayF* GetPosCalParams() { return fPosCalParams; }
-    TArrayF* GetMultHitCalParams() { return fMultHitCalParams; }
+    [[nodiscard]] Int_t GetNumSignals() const { return fNumSignals; }
+    [[nodiscard]] Int_t GetNumGroupsAnodes() const { return fNumGroupsAnodes; }
+    [[nodiscard]] Int_t GetNumParamsEneFit() const { return fNumParamsEneFit; }
+    [[nodiscard]] Int_t GetNumParamsPosFit() const { return fNumParamsPosFit; }
+    [[nodiscard]] Int_t GetNumParamsMulHit() const { return fNumParamsMultHit; }
+    [[nodiscard]] Int_t GetMaxMult() const { return fMaxMult; }
+    [[nodiscard]] Int_t GetInUse(Int_t signal) const { return fIn_use->GetAt(signal - 1); }
+    [[nodiscard]] TArrayF* GetEneCalParams() const { return fEneCalParams; }
+    [[nodiscard]] TArrayF* GetPosCalParams() const { return fPosCalParams; }
+    [[nodiscard]] TArrayF* GetMultHitCalParams() const { return fMultHitCalParams; }
 
     void SetNumSignals(Int_t n) { fNumSignals = n; }
     void SetNumGroupsAnodes(Int_t n) { fNumGroupsAnodes = n; }
@@ -66,43 +67,36 @@ class R3BMusliCalPar : public FairParGenericSet
     void SetNumParamsPosFit(Int_t n) { fNumParamsPosFit = n; }
     void SetNumParamsMultHit(Int_t n) { fNumParamsMultHit = n; }
     void SetMaxMult(Int_t max) { fMaxMult = max; }
+
+    // signal is 1-based and indexpar is 0-based
     void SetInUse(Int_t value, Int_t signal) { fIn_use->AddAt(value, signal - 1); }
     void SetEneParams(Float_t val, Int_t signal, Int_t indexpar)
     {
-        // 0-base
-        int index = (signal - 1) * fNumParamsEneFit + indexpar;
-        fEneCalParams->AddAt(val, index);
+        fEneCalParams->AddAt(val, (signal - 1) * fNumParamsEneFit + indexpar);
     }
     void SetPosParams(Float_t val, Int_t signal, Int_t indexpar)
     {
-        // 0-base
-        int index = (signal - 1) * fNumParamsPosFit + indexpar;
-        fPosCalParams->AddAt(val, index);
+        fPosCalParams->AddAt(val, (signal - 1) * fNumParamsPosFit + indexpar);
     }
     void SetMultHitParams(Float_t val, Int_t signal, Int_t indexpar)
     {
-        // 0-base
-        int index = (signal - 1) * fNumParamsMultHit + indexpar;
-        fMultHitCalParams->AddAt(val, index);
+        fMultHitCalParams->AddAt(val, (signal - 1) * fNumParamsMultHit + indexpar);
     }
 
   private:
-    TArrayF* fEneCalParams;     // Energy calibration parameters for anodes
-    TArrayF* fPosCalParams;     // Position calibration parameters for anodes
-    TArrayF* fMultHitCalParams; // Calibration parameters for using multihits
-    TArrayI* fIn_use;           // 1: anode ready, 0:otherwise
-    Int_t fNumSignals;          // number of signals at the Mapped level (group of anodes + Tref + Ttrig)
-    Int_t fNumGroupsAnodes;     // number of groups of anodes signals (each of them have energy and time)
-    Int_t fNumParamsEneFit;     // number of cal parameters in the fit
-    Int_t fNumParamsPosFit;     // number of parameters for position calibration
-    Int_t fNumParamsMultHit;    // number of parameters for Multhit Calibration
-    Int_t fMaxMult;             // Max. multiplicity per anode
-
-    const R3BMusliCalPar& operator=(const R3BMusliCalPar&);
-    R3BMusliCalPar(const R3BMusliCalPar&);
+    // The names, types and order of these members define how the container is stored in
+    // the ROOT files. Keep them (or increase the class version) to read the old files.
+    TArrayF* fEneCalParams = nullptr;     // Energy calibration parameters for anodes
+    TArrayF* fPosCalParams = nullptr;     // Position calibration parameters for anodes
+    TArrayF* fMultHitCalParams = nullptr; // Calibration parameters for using multihits
+    TArrayI* fIn_use = nullptr;           // 1: anode ready, 0:otherwise
+    Int_t fNumSignals = 18;               // number of signals at the Mapped level (group of anodes + Tref + Ttrig)
+    Int_t fNumGroupsAnodes = 15;          // number of groups of anodes signals (each of them have energy and time)
+    Int_t fNumParamsEneFit = 2;           // number of cal parameters in the fit
+    Int_t fNumParamsPosFit = 2;           // number of parameters for position calibration
+    Int_t fNumParamsMultHit = 2;          // number of parameters for Multhit Calibration
+    Int_t fMaxMult = 20;                  // Max. multiplicity per anode
 
   public:
-    ClassDef(R3BMusliCalPar, 1);
+    ClassDefOverride(R3BMusliCalPar, 1);
 };
-
-#endif /* R3BMusliCalPar_H */

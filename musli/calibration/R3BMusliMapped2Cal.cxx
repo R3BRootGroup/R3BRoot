@@ -11,27 +11,50 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-// ROOT headers
-#include "TClonesArray.h"
-#include "TMath.h"
-#include "TRandom.h"
-
-// Fair headers
-#include "FairLogger.h"
-#include "FairRootManager.h"
-#include "FairRunAna.h"
-#include "FairRuntimeDb.h"
-
-#include "R3BLogger.h"
-
 // Musli headers
+#include "R3BMusliMapped2Cal.h"
 #include "R3BEventHeader.h"
+#include "R3BLogger.h"
 #include "R3BMusliCalData.h"
 #include "R3BMusliCalPar.h"
-#include "R3BMusliMapped2Cal.h"
+#include "R3BMusliLayout.h"
 #include "R3BMusliMappedData.h"
 
-#include <iomanip>
+// Fair headers
+#include <FairLogger.h>
+#include <FairRootManager.h>
+#include <FairRuntimeDb.h>
+
+#include <cmath>
+#include <vector>
+
+namespace
+{
+    struct RawHit
+    {
+        Double_t energy = 0.;
+        Double_t time = 0.;
+
+        [[nodiscard]] bool IsValid() const { return time > 0 && energy > 0; }
+    };
+
+    struct RawSignal
+    {
+        Int_t mult = 0;           // number of hits of the signal in the event
+        std::vector<RawHit> hits; // only the first fMaxMult hits
+    };
+
+    // Polynomial calibration of a group: p0 + p1 * x + p2 * x^2 + ...
+    Double_t EvalPolynomial(const TArrayF& params, Int_t nbParams, Int_t group, Double_t value)
+    {
+        Double_t result = 0.;
+        for (Int_t deg = 0; deg < nbParams; deg++)
+        {
+            result += params.GetAt(nbParams * group + deg) * std::pow(value, deg);
+        }
+        return result;
+    }
+} // namespace
 
 // R3BMusliMapped2Cal: Default Constructor --------------------------
 R3BMusliMapped2Cal::R3BMusliMapped2Cal()
@@ -39,54 +62,30 @@ R3BMusliMapped2Cal::R3BMusliMapped2Cal()
 {
 }
 
-// R3BMusliMapped2CalPar: Standard Constructor --------------------------
+// R3BMusliMapped2Cal: Standard Constructor --------------------------
 R3BMusliMapped2Cal::R3BMusliMapped2Cal(const char* name, Int_t iVerbose)
     : FairTask(name, iVerbose)
-    , fNumSignals(18)
-    , fNumGroupsAnodes(15)
-    , fNumParamsEneFit(2)
-    , fNumParamsPosFit(2)
-    , fNumParamsMultHit(2)
-    , fMaxMult(20)
-    , fEneCalParams(NULL)
-    , fPosCalParams(NULL)
-    , fMultHitCalParams(NULL)
-    , fCal_Par(NULL)
-    , fMusliMappedDataCA(NULL)
-    , fMusliCalDataCA(NULL)
-    , fOnline(kFALSE)
-    , fHeader(NULL)
-    , winL(0.)
-    , winR(0.)
-    , fUseMultHit(kFALSE)
 {
 }
 
 // Virtual R3BMusliMapped2Cal: Destructor
-R3BMusliMapped2Cal::~R3BMusliMapped2Cal()
-{
-    R3BLOG(debug1, "R3BMusliMapped2Cal: Delete instance");
-    if (fMusliMappedDataCA)
-        delete fMusliMappedDataCA;
-    if (fMusliCalDataCA)
-        delete fMusliCalDataCA;
-}
+R3BMusliMapped2Cal::~R3BMusliMapped2Cal() = default;
 
 void R3BMusliMapped2Cal::SetParContainers()
 {
     // Parameter Container
-    // Reading musicCalPar from FairRuntimeDb
-    FairRuntimeDb* rtdb = FairRuntimeDb::instance();
+    // Reading musliCalPar from FairRuntimeDb
+    auto* rtdb = FairRuntimeDb::instance();
     R3BLOG_IF(fatal, !rtdb, "FairRuntimeDb not found");
 
     fCal_Par = dynamic_cast<R3BMusliCalPar*>(rtdb->getContainer("musliCalPar"));
     if (!fCal_Par)
     {
-        R3BLOG(error, "R3BMusliMapped2Cal::SetParContainers() Couldn't get handle on musliCalPar container");
+        R3BLOG(error, "Couldn't get handle on musliCalPar container");
     }
     else
     {
-        R3BLOG(info, "R3BMusliMapped2Cal::SetParContainers() musliCalPar container open");
+        R3BLOG(info, "musliCalPar container open");
     }
 }
 
@@ -99,48 +98,48 @@ void R3BMusliMapped2Cal::SetParameters()
     fNumParamsPosFit = fCal_Par->GetNumParamsPosFit(); // Number of pos calib params per group of anodes
     fMaxMult = fCal_Par->GetMaxMult();                 // maximum number of hit per output channel
 
-    Int_t array_ene = fNumGroupsAnodes * fNumParamsEneFit; // array of ene calibration parameters
-    fEneCalParams = new TArrayF();
-    fEneCalParams->Set(array_ene);
-    fEneCalParams = fCal_Par->GetEneCalParams();
-
-    Int_t array_pos = fNumGroupsAnodes * fNumParamsPosFit; // arrays of pos calibration parameters
-    fPosCalParams = new TArrayF();
-    fPosCalParams->Set(array_pos);
-    fPosCalParams = fCal_Par->GetPosCalParams();
-
-    Int_t array_mult = fNumGroupsAnodes * fNumParamsMultHit; // array of dtraw limits for map_multi-hit analysis
-    fMultHitCalParams = new TArrayF();
-    fMultHitCalParams->Set(array_mult);
-    fMultHitCalParams = fCal_Par->GetMultHitCalParams();
+    fEneCalParams = fCal_Par->GetEneCalParams();         // ene calibration parameters
+    fPosCalParams = fCal_Par->GetPosCalParams();         // pos calibration parameters
+    fMultHitCalParams = fCal_Par->GetMultHitCalParams(); // dtraw limits for the multi-hit analysis
 }
 
 // -----   Public method Init   --------------------------------------------
 InitStatus R3BMusliMapped2Cal::Init()
 {
-    R3BLOG(info, "R3BMusliMapped2Cal::Init()");
+    R3BLOG(info, "");
 
     // INPUT DATA
-    FairRootManager* rootManager = FairRootManager::Instance();
+    auto* rootManager = FairRootManager::Instance();
     if (!rootManager)
     {
-        R3BLOG(fatal, "R3BMusliMapped2Cal::Init() FairRootManager not found.");
+        R3BLOG(fatal, "FairRootManager not found");
+        return kFATAL;
+    }
+
+    if (!fCal_Par)
+    {
+        R3BLOG(fatal, "musliCalPar container not found");
         return kFATAL;
     }
 
     fHeader = dynamic_cast<R3BEventHeader*>(rootManager->GetObject("EventHeader."));
+    if (!fHeader && fUseMultHit) // Tstart is only needed for the multi-hit events
+    {
+        R3BLOG(fatal, "EventHeader. not found, it is needed for the multi-hit analysis");
+        return kFATAL;
+    }
 
     fMusliMappedDataCA = dynamic_cast<TClonesArray*>(rootManager->GetObject("MusliMappedData"));
     if (!fMusliMappedDataCA)
     {
-        R3BLOG(fatal, "R3BMusliMapped2Cal::Init() MusliMappedData not found.");
+        R3BLOG(fatal, "MusliMappedData not found");
         return kFATAL;
     }
 
     // OUTPUT DATA
-    fMusliCalDataCA = new TClonesArray("R3BMusliCalData");
-    rootManager->Register("MusliCalData", "MUSLI Cal", fMusliCalDataCA, !fOnline);
-    fMusliCalDataCA->Clear();
+    fMusliCalDataCA = std::make_unique<TClonesArray>("R3BMusliCalData");
+    rootManager->Register("MusliCalData", "MUSLI Cal", fMusliCalDataCA.get(), !fOnline);
+    Reset();
 
     SetParameters();
     return kSUCCESS;
@@ -155,163 +154,121 @@ InitStatus R3BMusliMapped2Cal::ReInit()
 }
 
 // -----   Public method Execution   --------------------------------------------
-void R3BMusliMapped2Cal::Exec(Option_t* option)
+void R3BMusliMapped2Cal::Exec(Option_t* /*option*/)
 {
-    // Reset entries in output arrays, local arrays
+    using R3B::Musli::Tref;
+
+    // Reset entries in the output array
     Reset();
 
-    // variables to read map data
-    UInt_t sig = 0;
-    UInt_t map_mult[fNumSignals];
-    UInt_t map_sig[fNumSignals * fMaxMult];
-    Double_t map_eraw[fNumSignals * fMaxMult];
-    Double_t map_traw[fNumSignals * fMaxMult];
-    Double_t pospar[fNumParamsPosFit];
-    Double_t enepar[fNumParamsEneFit];
-    Double_t dtraw, dtcal, ecal;
-
     // Reading the Input -- Mapped Data --
-    UInt_t nHits = fMusliMappedDataCA->GetEntries();
+    const auto nHits = fMusliMappedDataCA->GetEntriesFast();
     if (nHits == 0)
+    {
         return;
-
-    // init tmp arrays
-    for (Int_t i = 0; i < fNumSignals; i++)
-    {
-        map_mult[i] = 0;
-        for (Int_t j = 0; j < fMaxMult; j++)
-        {
-            map_sig[i * fMaxMult + j] = 0;
-            map_eraw[i * fMaxMult + j] = 0.;
-            map_traw[i * fMaxMult + j] = 0.;
-        }
     }
 
-    // loop over the entries of the fMapped TClonesArray
-    for (UInt_t i = 0; i < nHits; i++)
+    std::vector<RawSignal> signals(fNumSignals);
+    for (Int_t ihit = 0; ihit < nHits; ihit++)
     {
-        R3BMusliMappedData* map = (R3BMusliMappedData*)fMusliMappedDataCA->At(i);
-
-        sig = map->GetSignal() - 1; // 0-based signal Id
-
-        if (0 <= sig && sig < fNumSignals)
+        const auto* mapped = dynamic_cast<const R3BMusliMappedData*>(fMusliMappedDataCA->At(ihit));
+        if (!mapped)
         {
-            if (map_mult[sig] < fMaxMult)
+            continue;
+        }
+
+        const auto index = static_cast<Int_t>(mapped->GetSignal()) - 1; // 0-based signal Id
+        if (index < 0 || index >= fNumSignals)
+        {
+            R3BLOG(warn, "Signal id is " << mapped->GetSignal());
+            continue;
+        }
+
+        auto& signal = signals[index];
+        if (signal.mult < fMaxMult)
+        {
+            signal.hits.push_back(
+                { static_cast<Double_t>(mapped->GetEnergy()), static_cast<Double_t>(mapped->GetTime()) });
+        }
+        signal.mult++;
+    }
+
+    if (fNumGroupsAnodes > fNumSignals || fNumSignals <= Tref)
+    {
+        return;
+    }
+
+    const auto& tref = signals[Tref];
+    for (Int_t group = 0; group < fNumGroupsAnodes; group++)
+    {
+        const auto& signal = signals[group];
+        if (signal.hits.empty()) // no data
+        {
+            continue;
+        }
+
+        // One or two Tref and one signal with real values
+        // hot fix for s091 and s118 due to a bad cable: the first Tref hit is the good one
+        if (!tref.hits.empty() && tref.mult <= 2 && signal.mult == 1 && signal.hits.front().IsValid())
+        {
+            const auto& hit = signal.hits.front();
+            CalibrateHit(group, hit.time - tref.hits.front().time, hit.energy);
+        }
+        else if (fUseMultHit && (tref.mult > 1 || signal.mult > 1))
+        {
+            R3BLOG(debug1, "Multi-hit case");
+
+            // Search for the good Tref
+            Double_t goodTref = -1.;
+            Int_t nbTref = 0;
+            if (tref.mult == 1)
             {
-                map_sig[sig * fMaxMult + map_mult[sig]] = sig + 1;
-                map_eraw[sig * fMaxMult + map_mult[sig]] = (Double_t)map->GetEnergy();
-                map_traw[sig * fMaxMult + map_mult[sig]] = (Double_t)map->GetTime();
+                nbTref = 1;
+                goodTref = tref.hits.front().time;
             }
-            map_mult[sig]++;
-        }
-        else
-            LOG(info) << "R3BMusliMapped2Cal::Exec WARNING, signal id is " << map->GetSignal();
-    }
+            else if (tref.mult > 1)
+            {
+                goodTref = tref.hits.front().time;
+                for (const auto& hit : tref.hits)
+                {
+                    // TO DO : need to add some comments to explain this condition
+                    const Double_t cfdTime = (hit.time * 25. / 256.) - fHeader->GetTStart();
+                    if (cfdTime > fWinL && cfdTime < fWinR)
+                    {
+                        nbTref++;
+                        goodTref = hit.time;
+                    }
+                }
+            }
 
-    if (fNumGroupsAnodes <= fNumSignals)
-    {
-        for (Int_t i = 0; i < fNumGroupsAnodes; i++)
-        {
-            if (map_mult[i] == 0) // no data
+            if (nbTref != 1 || goodTref <= 0 || signal.mult >= fMaxMult)
+            {
                 continue;
-            // else if (map_mult[16] == 1 && map_mult[i] == 1 && map_traw[i * fMaxMult] > 0 &&
-            // hot fix for s091 and s118 due to a bad cable first Tref hit is the good one
-            else if (0 < map_mult[16] && map_mult[16] <= 2 && map_mult[i] == 1 && map_traw[i * fMaxMult] > 0 &&
-                     map_eraw[i * fMaxMult] > 0) // one Tref and one [i] signal with real values
-            {
-                dtcal = 0.;
-                for (Int_t k = 0; k < fNumParamsPosFit; k++)
-                {
-                    dtraw = map_traw[i * fMaxMult] - map_traw[16 * fMaxMult];
-                    pospar[k] = fPosCalParams->GetAt(fNumParamsPosFit * i + k);
-                    dtcal += pospar[k] * pow(dtraw, k);
-                }
-                ecal = 0;
-                for (Int_t k = 0; k < fNumParamsEneFit; k++)
-                {
-                    enepar[k] = fEneCalParams->GetAt(fNumParamsEneFit * i + k);
-                    ecal += enepar[k] * pow(map_eraw[i * fMaxMult], k);
-                }
-                if (ecal > 0.)
-                {
-                    AddCalData(map_sig[i * fMaxMult], dtcal, ecal);
-                }
             }
-            else if (map_mult[16] == 2 && map_mult[i] == 1 && map_traw[i * fMaxMult] > 0 &&
-                     map_eraw[i * fMaxMult] > 0) // first Tref and one [i] signal with real values
+
+            const auto dtrawMin = fMultHitCalParams->GetAt(fNumParamsMultHit * group);
+            const auto dtrawMax = fMultHitCalParams->GetAt(fNumParamsMultHit * group + 1);
+            for (const auto& hit : signal.hits)
             {
-                dtcal = 0.;
-                for (Int_t k = 0; k < fNumParamsPosFit; k++)
+                const Double_t dtraw = hit.time - goodTref;
+                if (hit.IsValid() && dtraw > dtrawMin && dtraw < dtrawMax)
                 {
-                    dtraw = map_traw[i * fMaxMult] - map_traw[16 * fMaxMult];
-                    pospar[k] = fPosCalParams->GetAt(fNumParamsPosFit * i + k);
-                    dtcal += pospar[k] * pow(dtraw, k);
-                }
-                ecal = 0;
-                for (Int_t k = 0; k < fNumParamsEneFit; k++)
-                {
-                    enepar[k] = fEneCalParams->GetAt(fNumParamsEneFit * i + k);
-                    ecal += enepar[k] * pow(map_eraw[i * fMaxMult], k);
-                }
-                if (ecal > 0.)
-                    AddCalData(map_sig[i * fMaxMult], dtcal, ecal);
-            }
-            else if ((map_mult[16] > 1 || map_mult[i] > 1) && fUseMultHit)
-            {
-                LOG(info) << "enter in multi hit case";
-                Double_t good_tref = -1.;
-                Int_t no_of_tref = 0;
-                if (map_mult[16] == 1)
-                {
-                    no_of_tref = 1;
-                    good_tref = map_traw[16 * fMaxMult];
-                }
-                else if (map_mult[16] > 1)
-                {
-                    good_tref = map_traw[16 * fMaxMult];
-                    for (Int_t j = 0; j < map_mult[16]; j++)
-                    {
-                        // TO DO : need to add some comments to explain this condition
-                        Double_t cfd_t = ((map_traw[16 * fMaxMult + j] * 25. / 256.) - fHeader->GetTStart());
-                        if (cfd_t > winL && cfd_t < winR)
-                        {
-                            no_of_tref++;
-                            good_tref = map_traw[16 * fMaxMult + j];
-                        }
-                    }
-                }
-                if (no_of_tref == 1 && good_tref > 0 && map_mult[i] < fMaxMult)
-                {
-                    for (Int_t j = 0; j < map_mult[i]; j++)
-                    {
-                        if (map_traw[i * fMaxMult + j] > 0 && map_eraw[i * fMaxMult + j] > 0)
-                        {
-                            dtraw = map_traw[i * fMaxMult + j] - good_tref;
-                            if (dtraw > fMultHitCalParams->GetAt(fNumParamsMultHit * i + 0) &&
-                                dtraw < fMultHitCalParams->GetAt(fNumParamsMultHit * i + 1))
-                            {
-                                dtcal = 0.;
-                                for (Int_t k = 0; k < fNumParamsPosFit; k++)
-                                {
-                                    pospar[k] = fPosCalParams->GetAt(fNumParamsPosFit * i + k);
-                                    dtcal += pospar[k] * pow(dtraw, k);
-                                }
-                                ecal = 0;
-                                for (Int_t k = 0; k < fNumParamsEneFit; k++)
-                                {
-                                    enepar[k] = fEneCalParams->GetAt(fNumParamsEneFit * i + k);
-                                    ecal += enepar[k] * pow(map_eraw[i * fMaxMult + j], k);
-                                }
-                                if (ecal > 0.)
-                                    AddCalData(map_sig[i * fMaxMult + j], dtcal, ecal);
-                            }
-                        }
-                    }
+                    CalibrateHit(group, dtraw, hit.energy);
                 }
             }
         }
     }
-    return;
+}
+
+// -----   Private method CalibrateHit   ----------------------------------------
+void R3BMusliMapped2Cal::CalibrateHit(Int_t group, Double_t dtraw, Double_t eraw)
+{
+    const auto dtcal = EvalPolynomial(*fPosCalParams, fNumParamsPosFit, group, dtraw);
+    const auto ecal = EvalPolynomial(*fEneCalParams, fNumParamsEneFit, group, eraw);
+    if (ecal > 0.)
+    {
+        AddCalData(group + 1, dtcal, ecal);
+    }
 }
 
 // -----   Public method Reset   ------------------------------------------------
@@ -319,16 +276,17 @@ void R3BMusliMapped2Cal::Reset()
 {
     R3BLOG(debug1, "Clearing MusliCalData Structure");
     if (fMusliCalDataCA)
+    {
         fMusliCalDataCA->Clear();
+    }
 }
 
 // -----   Private method AddCalData  --------------------------------------------
-R3BMusliCalData* R3BMusliMapped2Cal::AddCalData(UInt_t sig, Double_t dt, Double_t e)
+R3BMusliCalData* R3BMusliMapped2Cal::AddCalData(UInt_t signal, Double_t dt, Double_t energy)
 {
     // It fills the R3BMusliCalData
-    TClonesArray& clref = *fMusliCalDataCA;
-    Int_t size = clref.GetEntriesFast();
-    return new (clref[size]) R3BMusliCalData(sig, dt, e);
+    auto& clref = *fMusliCalDataCA;
+    return new (clref[clref.GetEntriesFast()]) R3BMusliCalData(signal, dt, energy);
 }
 
-ClassImp(R3BMusliMapped2Cal);
+ClassImp(R3BMusliMapped2Cal)

@@ -18,17 +18,14 @@
 //
 
 #include "R3BMusliContFact.h"
-
-#include "FairParAsciiFileIo.h"
-#include "FairParRootFileIo.h"
-#include "FairRuntimeDb.h"
-
 #include "R3BLogger.h"
 #include "R3BMusliCalPar.h"
 #include "R3BMusliHitPar.h"
 #include "R3BTGeoPar.h"
 
-#include "TClass.h"
+#include <FairRuntimeDb.h>
+
+#include <string_view>
 
 static R3BMusliContFact gR3BMusliContFact;
 
@@ -43,40 +40,40 @@ R3BMusliContFact::R3BMusliContFact()
 
 void R3BMusliContFact::setAllContainers()
 {
-    auto* p1 = new FairContainer("musliCalPar", "MUSLI Cal Parameters", "MusliCalParContext");
-    p1->addContext("MusliCalParContext");
+    const auto addContainer = [this](const char* name, const char* title, const char* context)
+    {
+        auto* container = new FairContainer(name, title, context); // owned by the list of containers
+        container->addContext(context);
+        containers->Add(container);
+    };
 
-    containers->Add(p1);
-
-    auto* p2 = new FairContainer("musliHitPar", "MUSLI Hit Parameters", "MusliHitParContext");
-    p2->addContext("MusliHitParContext");
-
-    containers->Add(p2);
-
-    auto* p3 = new FairContainer("MusliGeoPar", "Musli geometry parameters", "GeometryParameterContext");
-    p3->addContext("GeometryParameterContext");
-
-    containers->Add(p3);
+    addContainer("musliCalPar", "MUSLI Cal Parameters", "MusliCalParContext");
+    addContainer("musliHitPar", "MUSLI Hit Parameters", "MusliHitParContext");
+    addContainer("MusliGeoPar", "Musli geometry parameters", "GeometryParameterContext");
 }
 
-FairParSet* R3BMusliContFact::createContainer(FairContainer* c)
+FairParSet* R3BMusliContFact::createContainer(FairContainer* container)
 {
-    const char* name = c->GetName();
+    const std::string_view name = container->GetName();
     R3BLOG(info, name);
-    FairParSet* p = 0;
-    if (strcmp(name, "musliCalPar") == 0)
+
+    const auto fullName = container->getConcatName();
+    const auto* title = container->GetTitle();
+    const auto* context = container->getContext();
+
+    if (name == "musliCalPar")
     {
-        p = new R3BMusliCalPar(c->getConcatName().Data(), c->GetTitle(), c->getContext());
+        return new R3BMusliCalPar(fullName.Data(), title, context);
     }
-    else if (strcmp(name, "musliHitPar") == 0)
+    if (name == "musliHitPar")
     {
-        p = new R3BMusliHitPar(c->getConcatName().Data(), c->GetTitle(), c->getContext());
+        return new R3BMusliHitPar(fullName.Data(), title, context);
     }
-    else if (strcmp(name, "MusliGeoPar") == 0)
+    if (name == "MusliGeoPar")
     {
-        p = new R3BTGeoPar(c->getConcatName().Data(), c->GetTitle(), c->getContext());
+        return new R3BTGeoPar(fullName.Data(), title, context);
     }
-    return p;
+    return nullptr;
 }
 
-ClassImp(R3BMusliContFact);
+ClassImp(R3BMusliContFact)

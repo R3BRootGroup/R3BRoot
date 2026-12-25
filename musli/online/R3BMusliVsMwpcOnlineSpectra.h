@@ -13,27 +13,24 @@
 
 #pragma once
 
-#include "FairTask.h"
-#include "TCanvas.h"
-#include "TH1.h"
-#include "TH2F.h"
-#include "TMath.h"
-#include <array>
-#include <cstdlib>
-#include <fstream>
-#include <iostream>
-#include <sstream>
+#include <FairTask.h>
 
+#include <Rtypes.h>
+#include <TString.h>
+#include <array>
+#include <vector>
+
+class TCanvas;
 class TClonesArray;
-class R3BEventHeader;
+class TH1;
+class TH2D;
 class R3BTGeoPar;
 
 /**
- * This tasks reads MusIC data and plots online histograms
+ * This task reads MUSLI and MWPC data and plots online histograms with their correlations
  */
 class R3BMusliVsMwpcOnlineSpectra : public FairTask
 {
-
   public:
     /**
      * Default constructor.
@@ -46,6 +43,8 @@ class R3BMusliVsMwpcOnlineSpectra : public FairTask
      * Creates an instance of the task.
      * @param name a name of the task.
      * @param iVerbose a verbosity level.
+     * @param namedet1 name of the first Mwpc.
+     * @param namedet2 name of the second Mwpc.
      */
     R3BMusliVsMwpcOnlineSpectra(const TString& name,
                                 Int_t iVerbose = 1,
@@ -56,7 +55,7 @@ class R3BMusliVsMwpcOnlineSpectra : public FairTask
      * Destructor.
      * Frees the memory used by the object.
      */
-    virtual ~R3BMusliVsMwpcOnlineSpectra();
+    ~R3BMusliVsMwpcOnlineSpectra() override = default;
 
     /**
      * Method for task initialization.
@@ -64,29 +63,29 @@ class R3BMusliVsMwpcOnlineSpectra : public FairTask
      * the event loop.
      * @return Initialization status. kSUCCESS, kERROR or kFATAL.
      */
-    virtual InitStatus Init();
+    InitStatus Init() override;
 
     /**
      * Method for event loop implementation.
      * Is called by the framework every time a new event is read.
      * @param option an execution option.
      */
-    virtual void Exec(Option_t* option);
+    void Exec(Option_t* /*option*/) override;
 
     /**
      * A method for finish of processing of an event.
      * Is called by the framework for each event after executing
      * the tasks.
      */
-    virtual void FinishEvent();
+    void FinishEvent() override;
 
-    virtual void SetParContainers();
+    void SetParContainers() override;
 
     /**
      * Method for finish of the task execution.
      * Is called by the framework after processing the event loop.
      */
-    virtual void FinishTask();
+    void FinishTask() override;
 
     /**
      * Methods to clean histograms.
@@ -94,56 +93,42 @@ class R3BMusliVsMwpcOnlineSpectra : public FairTask
     virtual void Reset_Histo();
 
   private:
-    TClonesArray* fMapMusli;    /**< Array with mapped level items. */
-    TClonesArray* fCalMusli;    /**< Array with cal level items. */
-    TClonesArray* fHitMusli;    /**< Array with hit level items. */
-    TClonesArray* fHitMwpcDet1; /**< Array with hit items of mwpc */
-    TClonesArray* fHitMwpcDet2; /**< Array with hit items of mwpc */
-    R3BTGeoPar* fMw1Geo_Par;
-    R3BTGeoPar* fMw2Geo_Par;
+    // Data, geometry and histograms of each Mwpc
+    struct Mwpc
+    {
+        TString name;                 // name of the detector: Mwpc0, Mwpc1, ...
+        TClonesArray* hits = nullptr; // Array with hit items of mwpc
+        R3BTGeoPar* geo = nullptr;
 
-    // check for trigger should be done globally (somewhere else)
-    R3BEventHeader* header; /**< Event header.      */
-    Int_t fNEvents;         /**< Event counter.     */
-    TString fNameDet1;
-    TString fNameDet2;
+        std::vector<TH2D*> fh2_mapDTvsX; // one per group of anodes
+        std::vector<TH2D*> fh2_calDTvsX; // one per group of anodes
+        std::vector<TH2D*> fh2_hitEvsX;  // one per type of anodes
+        std::vector<TH2D*> fh2_hitZvsX;  // one per type of anodes
+        std::vector<TH2D*> fh2_hitXvsX;  // one per type of anodes
+        TH2D* fh2_hitTvsX = nullptr;
+    };
 
-    // Canvas - MapMusli and HitMwpc
-    TCanvas* cMusliMap_DTvsX1;
-    TCanvas* cMusliMap_DTvsX2;
-    TH2D* fh2_mapDTvsX1[15];
-    TH2D* fh2_mapDTvsX2[15];
+    void CreateHistos();
 
-    // Canvas - CalMusli and HitMwpc
-    TCanvas* cMusliCal_DTvsX1;
-    TCanvas* cMusliCal_DTvsX2;
+    /** X position in the Mwpc for the events with one hit, -100 mm otherwise **/
+    static Double_t GetPosX(const Mwpc& mwpc);
 
-    // TH2 - CalMusli and HitMwpc
-    TH2D* fh2_calDTvsX1[15];
-    TH2D* fh2_calDTvsX2[15];
+    /** Draws the histogram and adds it to the list of histograms to be reset **/
+    void AddHist(TCanvas* canvas, Int_t pad, TH1* hist, const char* xTitle, const char* yTitle);
 
-    // Canvas - HitMusli and HitMwpc
-    TCanvas* cMusliHit_EvsX1;
-    TCanvas* cMusliHit_ZvsX1;
-    TCanvas* cMusliHit_XvsX1;
-    TCanvas* cMusliHit_TvsX1;
+    TClonesArray* fMapMusli = nullptr; //! Array with mapped level items
+    TClonesArray* fCalMusli = nullptr; //! Array with cal level items
+    TClonesArray* fHitMusli = nullptr; //! Array with hit level items
+    std::array<Mwpc, 2> fMwpcs;        //! First and second Mwpcs
 
-    TCanvas* cMusliHit_EvsX2;
-    TCanvas* cMusliHit_ZvsX2;
-    TCanvas* cMusliHit_XvsX2;
-    TCanvas* cMusliHit_TvsX2;
+    Int_t fNEvents = 0; // Event counter
 
-    // TH2 - HitMusli and HitMwpc
-    TH2D* fh2_hitEvsX1[4];
-    TH2D* fh2_hitZvsX1[4];
-    TH2D* fh2_hitXvsX1[4];
-    TH2D* fh2_hitTvsX1;
-
-    TH2D* fh2_hitEvsX2[4];
-    TH2D* fh2_hitZvsX2[4];
-    TH2D* fh2_hitXvsX2[4];
-    TH2D* fh2_hitTvsX2;
+    // Canvases and histograms are owned by ROOT
+    std::vector<TCanvas*> fMapCanvas; //! Canvases - MapMusli and HitMwpc
+    std::vector<TCanvas*> fCalCanvas; //! Canvases - CalMusli and HitMwpc
+    std::vector<TCanvas*> fHitCanvas; //! Canvases - HitMusli and HitMwpc
+    std::vector<TH1*> fHistos;        //! All the histograms
 
   public:
-    ClassDef(R3BMusliVsMwpcOnlineSpectra, 1)
+    ClassDefOverride(R3BMusliVsMwpcOnlineSpectra, 2)
 };

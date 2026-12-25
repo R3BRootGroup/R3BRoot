@@ -14,22 +14,12 @@
 #include "R3BMusliHitPar.h"
 #include "R3BLogger.h"
 
-#include "FairDetParIo.h"
-#include "FairLogger.h"
-#include "FairParamList.h"
-
-#include "TArrayD.h"
-#include "TMath.h"
-#include "TString.h"
+#include <FairLogger.h>
+#include <FairParamList.h>
 
 // ---- Standard Constructor ---------------------------------------------------
 R3BMusliHitPar::R3BMusliHitPar(const char* name, const char* title, const char* context)
     : FairParGenericSet(name, title, context)
-    , fNumGroups(15)
-    , fNumTypes(4)
-    , fMaxMult(20)
-    , fNumParamsEcorrBetaFit(2)
-    , fNumParamsZFit(3)
 {
     fEaveVsBetaHitParams = new TArrayD(fNumTypes);
     fEcorrBetaHitParams = new TArrayD(fNumTypes * fNumParamsEcorrBetaFit);
@@ -37,7 +27,12 @@ R3BMusliHitPar::R3BMusliHitPar(const char* name, const char* title, const char* 
 }
 
 // ----  Destructor ------------------------------------------------------------
-R3BMusliHitPar::~R3BMusliHitPar() { clear(); }
+R3BMusliHitPar::~R3BMusliHitPar()
+{
+    delete fEaveVsBetaHitParams;
+    delete fEcorrBetaHitParams;
+    delete fZHitParams;
+}
 
 // ----  Method clear ----------------------------------------------------------
 void R3BMusliHitPar::clear()
@@ -62,14 +57,16 @@ void R3BMusliHitPar::putParams(FairParamList* list)
     list->add("musliNumParamsEcorrBetaFitPar", fNumParamsEcorrBetaFit);
     list->add("musliNumParamsZFitPar", fNumParamsZFit);
 
+    // The arrays have to be given by reference: FairParamList has no method for a TArrayD*,
+    // and the compiler would convert the pointer to Bool_t and store just a "1"
     fEaveVsBetaHitParams->Set(fNumTypes);
-    list->add("musliEaveVsBetaHitPar", fEaveVsBetaHitParams);
+    list->add("musliEaveVsBetaHitPar", *fEaveVsBetaHitParams);
 
-    fEaveVsBetaHitParams->Set(fNumTypes * fNumParamsEcorrBetaFit);
-    list->add("musliEcorrBetaHitPar", fEcorrBetaHitParams);
+    fEcorrBetaHitParams->Set(fNumTypes * fNumParamsEcorrBetaFit);
+    list->add("musliEcorrBetaHitPar", *fEcorrBetaHitParams);
 
     fZHitParams->Set(fNumTypes * fNumParamsZFit);
-    list->add("musliZHitPar", fZHitParams);
+    list->add("musliZHitPar", *fZHitParams);
 }
 
 // ----  Method getParams ------------------------------------------------------
@@ -82,58 +79,37 @@ Bool_t R3BMusliHitPar::getParams(FairParamList* list)
         return kFALSE;
     }
 
-    if (!list->fill("musliNumGroupsAnodesPar", &fNumGroups))
+    const auto fill = [list](const char* name, auto* value)
     {
-        LOG(error) << "Could not initialize musliNumTypesPar";
-        return kFALSE;
-    }
+        const bool found = list->fill(name, value);
+        if (!found)
+        {
+            LOG(error) << "Could not initialize " << name;
+        }
+        return found;
+    };
 
-    if (!list->fill("musliNumTypesPar", &fNumTypes))
+    if (!fill("musliNumGroupsAnodesPar", &fNumGroups) || !fill("musliNumTypesPar", &fNumTypes) ||
+        !fill("musliMaxMultPar", &fMaxMult) || !fill("musliNumParamsEcorrBetaFitPar", &fNumParamsEcorrBetaFit) ||
+        !fill("musliNumParamsZFitPar", &fNumParamsZFit))
     {
-        LOG(error) << "Could not initialize musliNumTypesPar";
-        return kFALSE;
-    }
-
-    if (!list->fill("musliMaxMultPar", &fMaxMult))
-    {
-        LOG(error) << "Could not initialize musliMaxMultPar";
-        return kFALSE;
-    }
-
-    if (!list->fill("musliNumParamsEcorrBetaFitPar", &fNumParamsEcorrBetaFit))
-    {
-        LOG(error) << "Could not initialize musliNumParamsEcorrBetaFit";
-        return kFALSE;
-    }
-
-    if (!list->fill("musliNumParamsZFitPar", &fNumParamsZFit))
-    {
-        LOG(error) << "Could not initialize musliNumParamsZFit";
         return kFALSE;
     }
 
     fEaveVsBetaHitParams->Set(fNumTypes);
-    if (!list->fill("musliEaveVsBetaHitPar", fEaveVsBetaHitParams))
+    if (!fill("musliEaveVsBetaHitPar", fEaveVsBetaHitParams))
     {
-        LOG(error) << "Could not initialize musliEaveVsBetaHitPar";
         return kFALSE;
     }
 
     fEcorrBetaHitParams->Set(fNumTypes * fNumParamsEcorrBetaFit);
-    if (!list->fill("musliEcorrBetaHitPar", fEcorrBetaHitParams))
+    if (!fill("musliEcorrBetaHitPar", fEcorrBetaHitParams))
     {
-        LOG(error) << "Could not initialize musliEcorrBetaHitPar";
         return kFALSE;
     }
 
     fZHitParams->Set(fNumTypes * fNumParamsZFit);
-    if (!list->fill("musliZHitPar", fZHitParams))
-    {
-        LOG(error) << "Could not initialize musliZHitPar";
-        return kFALSE;
-    }
-
-    return kTRUE;
+    return fill("musliZHitPar", fZHitParams);
 }
 
 // ----  Method print ----------------------------------------------------------
@@ -142,9 +118,7 @@ void R3BMusliHitPar::print() { printParams(); }
 // ----  Method printParams ----------------------------------------------------
 void R3BMusliHitPar::printParams()
 {
-
     R3BLOG(info, "Nb of musli groups anodes signals: " << fNumGroups);
-    R3BLOG(info, "Nb of musli data types: " << fNumTypes);
     R3BLOG(info, "Nb of musli data types: " << fNumTypes);
     R3BLOG(info, "Nb of parameters in the EcorrBeta Fit: " << fNumParamsEcorrBetaFit);
     R3BLOG(info, "Nb of parameters in the Z vs Sqrt(e) Fit: " << fNumParamsZFit);
@@ -154,23 +128,20 @@ void R3BMusliHitPar::printParams()
         LOG(info) << "Types of Musli Hit Data : " << type + 1;
         LOG(info) << "fEaveVsBetaHitParams : " << fEaveVsBetaHitParams->GetAt(type);
     }
-    for (Int_t type = 0; type < fNumTypes; type++)
+
+    const auto printFit = [this](const char* name, const TArrayD& params, Int_t nbParams)
     {
-        LOG(info) << "Types of Musli Hit Data : " << type + 1;
-        for (Int_t i = 0; i < fNumParamsEcorrBetaFit; i++)
+        for (Int_t type = 0; type < fNumTypes; type++)
         {
-            LOG(info) << "fEcorrBetaHitParams : FitParam(" << i
-                      << ") = " << fEcorrBetaHitParams->GetAt(type * fNumParamsEcorrBetaFit + i);
+            LOG(info) << "Types of Musli Hit Data : " << type + 1;
+            for (Int_t par = 0; par < nbParams; par++)
+            {
+                LOG(info) << name << " : FitParam(" << par << ") = " << params.GetAt(type * nbParams + par);
+            }
         }
-    }
-    for (Int_t type = 0; type < fNumTypes; type++)
-    {
-        LOG(info) << "Types of Musli Hit Data : " << type + 1;
-        for (Int_t i = 0; i < fNumParamsZFit; i++)
-        {
-            LOG(info) << "fZHitParams : FitParam(" << i << ") = " << fZHitParams->GetAt(type * fNumParamsZFit + i);
-        }
-    }
+    };
+    printFit("fEcorrBetaHitParams", *fEcorrBetaHitParams, fNumParamsEcorrBetaFit);
+    printFit("fZHitParams", *fZHitParams, fNumParamsZFit);
 }
 
-ClassImp(R3BMusliHitPar);
+ClassImp(R3BMusliHitPar)
