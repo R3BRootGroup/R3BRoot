@@ -11,25 +11,22 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-// -------------------------------------------------------------------
-// -----		 R3BMwpc0CalPar 			   -----
-// ----- 	Created 7/10/2019 by G.García Jiménez		   -----
-// -------------------------------------------------------------------
+// --------------------------------------------------------------------
+// -----                     R3BMwpc0CalPar                       -----
+// -----         Created 7/10/2019 by G. García Jiménez           -----
+// --------------------------------------------------------------------
 
-#ifndef R3BMwpc0CALPAR_H
-#define R3BMwpc0CALPAR_H 1
+#pragma once
 
-#include "FairParGenericSet.h"
-#include "TArrayF.h"
-#include "TObjArray.h"
-#include "TObject.h"
-#include <TObjString.h>
+#include <FairParGenericSet.h>
+
+#include <Rtypes.h>
+#include <TArrayF.h>
 
 class FairParamList;
 
 class R3BMwpc0CalPar : public FairParGenericSet
 {
-
   public:
     /** Standard constructor **/
     R3BMwpc0CalPar(const char* name = "mwpc0CalPar",
@@ -37,45 +34,43 @@ class R3BMwpc0CalPar : public FairParGenericSet
                    const char* context = "Mwpc0CalParContext");
 
     /** Destructor **/
-    virtual ~R3BMwpc0CalPar();
+    ~R3BMwpc0CalPar() override;
+
+    // Do not allow copy or assignment
+    R3BMwpc0CalPar(const R3BMwpc0CalPar&) = delete;
+    R3BMwpc0CalPar& operator=(const R3BMwpc0CalPar&) = delete;
 
     /** Method to reset all parameters **/
-    virtual void clear();
+    void clear() override;
 
     /** Method to store all parameters using FairRuntimeDB **/
-    virtual void putParams(FairParamList* list);
+    void putParams(FairParamList* list) override;
 
     /** Method to retrieve all parameters using FairRuntimeDB**/
-    Bool_t getParams(FairParamList* list);
+    Bool_t getParams(FairParamList* list) override;
 
     /** Method to print values of parameters to the standard output **/
-    void printParams();
+    void printParams() override;
 
     /** Accessor functions **/
-    const Int_t GetNumPadsX() { return fNumPadsX; }
-    const Int_t GetNumPadsY() { return fNumPadsY; }
-    const Int_t GetNumParametersFit() { return fNumParamsFit; }
-
-    TArrayF* GetPadCalParams() { return fPadCalParams; }
+    [[nodiscard]] Int_t GetNumPadsX() const { return fNumPadsX; }
+    [[nodiscard]] Int_t GetNumPadsY() const { return fNumPadsY; }
+    [[nodiscard]] Int_t GetNumParametersFit() const { return fNumParamsFit; }
+    [[nodiscard]] TArrayF* GetPadCalParams() const { return fPadCalParams; }
 
     void SetNumPadsX(Int_t numberPadsX) { fNumPadsX = numberPadsX; }
     void SetNumPadsY(Int_t numberPadsY) { fNumPadsY = numberPadsY; }
     void SetNumParametersFit(Int_t numberParams) { fNumParamsFit = numberParams; }
-    void SetPadCalParams(Float_t cc, Int_t ii) { fPadCalParams->AddAt(cc, ii); }
-
-    /** Create more Methods if you need them! **/
+    void SetPadCalParams(Float_t value, Int_t index) { fPadCalParams->AddAt(value, index); }
 
   private:
-    TArrayF* fPadCalParams;
-    Int_t fNumPadsX;
-    Int_t fNumPadsY;
-    Int_t fNumParamsFit;
+    // The names, types and order of these members define how the container is stored in
+    // the ROOT files. Keep them (or increase the class version) to read the old files.
+    TArrayF* fPadCalParams = nullptr; // (pads in X + pads in Y) x number of parameters
+    Int_t fNumPadsX = 64;
+    Int_t fNumPadsY = 64;
+    Int_t fNumParamsFit = 1;
 
-    const R3BMwpc0CalPar& operator=(const R3BMwpc0CalPar&); // An assignment operator
-
-    R3BMwpc0CalPar(const R3BMwpc0CalPar&); // A copy constructor
-
-    ClassDef(R3BMwpc0CalPar, 1);
+  public:
+    ClassDefOverride(R3BMwpc0CalPar, 1);
 };
-
-#endif

@@ -11,23 +11,25 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-#ifndef R3BMwpc3CONTFACT_H
-#define R3BMwpc3CONTFACT_H 1
+#pragma once
 
-#include "FairContFact.h"
+#include <FairContFact.h>
 
 class FairContainer;
+class FairParSet;
 
+// Factory for all the parameter containers of MWPC3
 class R3BMwpc3ContFact : public FairContFact
 {
+  public:
+    R3BMwpc3ContFact();
+    ~R3BMwpc3ContFact() override = default;
+
+    FairParSet* createContainer(FairContainer* container) override;
+
   private:
     void setAllContainers();
 
   public:
-    R3BMwpc3ContFact();
-    ~R3BMwpc3ContFact() {}
-    FairParSet* createContainer(FairContainer*);
-    ClassDef(R3BMwpc3ContFact, 0)
+    ClassDefOverride(R3BMwpc3ContFact, 0);
 };
-
-#endif

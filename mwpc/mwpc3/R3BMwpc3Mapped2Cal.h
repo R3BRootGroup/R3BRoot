@@ -11,71 +11,70 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-// ----------------------------------------------------------------------
-// -----                     R3BMwpc3Mapped2Cal                     -----
-// -----             Created 11/10/19 by G. García Jiménez          -----
-// -----             by modifying J.L's class for Mwpc0             -----
-// ----------------------------------------------------------------------
+// ----------------------------------------------------------------
+// -----                 R3BMwpc3Mapped2Cal                   -----
+// -----        Created 07/10/19 by J.L. Rodriguez-Sanchez    -----
+// ----------------------------------------------------------------
 
-#ifndef R3BMwpc3MAPPED2CAL_H
-#define R3BMwpc3MAPPED2CAL_H 1
+#pragma once
 
-#include "FairTask.h"
-#include "R3BMwpcCalData.h"
-#include <TRandom.h>
+#include <FairTask.h>
 
-class TClonesArray;
+#include <Rtypes.h>
+#include <TArrayF.h>
+#include <TClonesArray.h>
+
+#include <memory>
+
 class R3BMwpc3CalPar;
+class R3BMwpcCalData;
 
+// Subtraction of the pedestals
 class R3BMwpc3Mapped2Cal : public FairTask
 {
   public:
-    /* ---- Default constructor ---- */
+    // Default constructor
     R3BMwpc3Mapped2Cal();
 
-    /* ---- Standard constructor ---- */
-    R3BMwpc3Mapped2Cal(const char* name, Int_t iVerbose = 1);
+    // Standard constructor
+    explicit R3BMwpc3Mapped2Cal(const char* name, int iVerbose = 1);
 
-    /* ---- Destructor ---- */
-    virtual ~R3BMwpc3Mapped2Cal();
+    // Destructor
+    ~R3BMwpc3Mapped2Cal() override;
 
-    /* ---- Virtual method Exec ---- */
-    virtual void Exec(Option_t* option);
+    // Method Exec
+    void Exec(Option_t* /*option*/) override;
 
-    /* ---- Virtual method Reset ---- */
+    // Virtual method Reset
     virtual void Reset();
 
-    virtual void SetParContainers();
+    void SetParContainers() override;
 
-    // Fair specific
-    /* ---- Virtual method Init ---- */
-    virtual InitStatus Init();
+    // Method Init
+    InitStatus Init() override;
 
-    /* ---- Virtual method ReInit ---- */
-    virtual InitStatus ReInit();
+    // Method ReInit
+    InitStatus ReInit() override;
 
-    void SetOnline(Bool_t option) { fOnline = option; }
+    void SetOnline(bool option = true) { fOnline = option; }
 
   private:
     void SetParameter();
 
-    Int_t NumPadX;
-    Int_t NumPadY;
-    Int_t NumParams;
-    TArrayF* CalParams;
-
-    Bool_t fOnline; // Don't store data for online
-
-    R3BMwpc3CalPar* fCal_Par;        /* ---- Parameter container ---- */
-    TClonesArray* fMwpcMappedDataCA; /* ---- Array with Mapped- input data ---- */
-    TClonesArray* fMwpcCalDataCA;    /* ---- Array with Cal- output data ---- */
-
-    /* ---- Private method AddCalData ---- */
+    // Private method AddCalData
     R3BMwpcCalData* AddCalData(Int_t plane, Int_t pad, Float_t charge);
 
-  public:
-    /* ---- Class definition ---- */
-    ClassDef(R3BMwpc3Mapped2Cal, 1)
-};
+    Int_t fNumPadX = 0;
+    Int_t fNumPadY = 0;
+    Int_t fNumParams = 0;
+    bool fOnline = false; // Don't store data for online
 
-#endif
+    const TArrayF* fCalParams = nullptr;          //! Pedestals, owned by the parameter container
+    R3BMwpc3CalPar* fCal_Par = nullptr;           //! Parameter container
+    TClonesArray* fMwpcMappedDataCA = nullptr;    //! Array with Mapped input data
+    std::unique_ptr<TClonesArray> fMwpcCalDataCA; //! Array with Cal output data
+
+  public:
+    // Class definition
+    ClassDefOverride(R3BMwpc3Mapped2Cal, 2);
+};

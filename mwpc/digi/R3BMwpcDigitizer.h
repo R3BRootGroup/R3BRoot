@@ -12,21 +12,23 @@
  ******************************************************************************/
 
 // --------------------------------------------------------------
-// -----          R3BMwpcDigitizer source file              -----
+// -----          R3BMwpcDigitizer header file              -----
 // -----       Created 03/11/19 by JL Rodriguez             -----
 // --------------------------------------------------------------
 
-#ifndef R3BMwpcDigitizer_H
-#define R3BMwpcDigitizer_H 1
+#pragma once
 
-#include "FairTask.h"
-#include "R3BMwpcHitData.h"
-#include "TRotation.h"
-#include "TVector3.h"
-#include <map>
-#include <string>
+#include <FairTask.h>
 
-class TClonesArray;
+#include <Rtypes.h>
+#include <TClonesArray.h>
+#include <TRotation.h>
+#include <TString.h>
+#include <TVector3.h>
+
+#include <memory>
+
+class R3BMwpcHitData;
 class R3BTGeoPar;
 
 class R3BMwpcDigitizer : public FairTask
@@ -36,48 +38,48 @@ class R3BMwpcDigitizer : public FairTask
     R3BMwpcDigitizer();
 
     /** Standard constructor **/
-    R3BMwpcDigitizer(const TString& name, Int_t iVerbose = 1);
+    explicit R3BMwpcDigitizer(const TString& name, Int_t iVerbose = 1);
 
     /** Destructor **/
-    virtual ~R3BMwpcDigitizer();
+    ~R3BMwpcDigitizer() override;
 
-    /** Virtual method Init **/
-    virtual InitStatus Init();
+    /** Method Init **/
+    InitStatus Init() override;
 
-    /** Virtual method ReInit **/
-    virtual InitStatus ReInit();
+    /** Method ReInit **/
+    InitStatus ReInit() override;
 
-    /** Virtual method Exec **/
-    virtual void Exec(Option_t* opt);
+    /** Method Exec **/
+    void Exec(Option_t* /*option*/) override;
 
     // Fair specific
-    virtual void SetParContainers();
+    void SetParContainers() override;
 
     virtual void Reset();
 
-    /** Setters for sigmas **/
+    /** Setters for sigmas (mm).
+     *  NOTE: these values are replaced in Init by the ones of the geometry parameters **/
     void SetSigma_x(Float_t sigma_x) { fsigma_x = sigma_x; }
     void SetSigma_y(Float_t sigma_y) { fsigma_y = sigma_y; }
 
   private:
     void SetParameter();
 
-    TClonesArray* fMCTrack;
-    TClonesArray* fMwpcPoints;
-    TClonesArray* fMwpcHits;
-    R3BTGeoPar* fMwpcGeoPar;
-    TString fName;
-    Float_t fsigma_x;
-    Float_t fsigma_y;
-    TVector3 fTrans;
-    TRotation fRot;
-
     /** Private method AddHitData **/
     R3BMwpcHitData* AddHitData(Double_t x, Double_t y);
 
+    TString fDetName; // Name of the detector: Mwpc0, Mwpc1, ...
+    Float_t fsigma_x = 0.125;
+    Float_t fsigma_y = 0.25;
+    TVector3 fTrans;
+    TRotation fRot;
+
+    R3BTGeoPar* fMwpcGeoPar = nullptr;       //! Geometry parameters
+    TClonesArray* fMCTrack = nullptr;        //! Array with the MC tracks
+    TClonesArray* fMwpcPoints = nullptr;     //! Array with Point input data
+    std::unique_ptr<TClonesArray> fMwpcHits; //! Array with Hit output data
+
   public:
     // Class definition
-    ClassDef(R3BMwpcDigitizer, 1);
+    ClassDefOverride(R3BMwpcDigitizer, 2);
 };
-
-#endif

@@ -11,20 +11,26 @@
  * or submit itself to any jurisdiction.                                      *
  ******************************************************************************/
 
-// -----------------------------------------------------------------------
-// -----                       R3BMwpc1 header file                  -----
-// -----                 Created 06/10/19 by JL Rodriguez            -----
-// -----------------------------------------------------------------------
+// --------------------------------------------------------------
+// -----                R3BMwpc1 header file                -----
+// -----        Created 06/10/19 by J.L. Rodriguez-Sanchez  -----
+// --------------------------------------------------------------
 
-#ifndef R3BMwpc1_H
-#define R3BMwpc1_H 1
+#pragma once
 
 #include "R3BDetector.h"
-#include "TLorentzVector.h"
 
-class TClonesArray;
-class R3BMwpcPoint;
+#include <Rtypes.h>
+#include <TClonesArray.h>
+#include <TGeoMatrix.h>
+#include <TLorentzVector.h>
+#include <TVector3.h>
+
+#include <memory>
+#include <string>
+
 class FairVolume;
+class R3BMwpcPoint;
 
 class R3BMwpc1 : public R3BDetector
 {
@@ -46,113 +52,74 @@ class R3BMwpc1 : public R3BDetector
     R3BMwpc1(const TString& geoFile, const TGeoCombiTrans& combi = TGeoCombiTrans());
 
     /** Destructor **/
-    ~R3BMwpc1();
+    ~R3BMwpc1() override;
 
-    /** Virtual method ProcessHits
+    /** Method ProcessHits
      **
      ** Defines the action to be taken when a step is inside the
      ** active volume. Creates a R3BMwpcPoint and adds it to the
      ** collection.
      *@param vol  Pointer to the active volume
      **/
-    virtual Bool_t ProcessHits(FairVolume* vol = 0);
+    Bool_t ProcessHits(FairVolume* vol = nullptr) override;
 
-    virtual Bool_t CheckIfSensitive(std::string name);
+    Bool_t CheckIfSensitive(std::string name) override;
 
-    /** Virtual method EndOfEvent
+    /** Method EndOfEvent
      **
      ** If verbosity level is set, print hit collection at the
      ** end of the event and resets it afterwards.
      **/
+    void EndOfEvent() override;
 
-    virtual void EndOfEvent();
-
-    /** Virtual method Register
-     **
-     ** Registers the hit collection in the ROOT manager.
-     **/
-    virtual void Register();
+    /** Registers the hit collection in the ROOT manager **/
+    void Register() override;
 
     /** Accessor to the hit collection **/
-    virtual TClonesArray* GetCollection(Int_t iColl) const;
+    TClonesArray* GetCollection(Int_t iColl) const override;
 
-    /** Virtual method Print
-     **
-     ** Screen output of hit collection.
-     **/
-    virtual void Print(Option_t* option = "") const;
+    /** Screen output of hit collection **/
+    void Print(Option_t* option = "") const override;
 
-    /** Virtual method Reset
-     **
-     ** Clears the hit collection
-     **/
-    virtual void Reset();
+    /** Clears the hit collection **/
+    void Reset() override;
 
-    /** Virtual method CopyClones
-     **
-     ** Copies the hit collection with a given track index offset
+    /** Copies the hit collection with a given track index offset
      *@param cl1     Origin
      *@param cl2     Target
      *@param offset  Index offset
      **/
-    virtual void CopyClones(TClonesArray* cl1, TClonesArray* cl2, Int_t offset);
+    void CopyClones(TClonesArray* cl1, TClonesArray* cl2, Int_t offset) override;
 
-    virtual void Initialize();
-    virtual void SetSpecialPhysicsCuts();
+    void Initialize() override;
+    void SetSpecialPhysicsCuts() override;
 
   private:
-    /** Track information to be stored until the track leaves the
-    active volume. **/
-    Int_t fTrackID;                   //!  track index
-    Int_t fVolumeID;                  //!  volume id
-    Int_t fDetCopyID;                 //!  Det volume id
-    Int_t fsector;                    //!  volume id
-    TLorentzVector fPosIn, fPosOut;   //!  position
-    TLorentzVector fMomIn, fMomOut;   //!  momentum
-    Double32_t fTime_in;              //!  time when entering active volume
-    Double32_t fTime_out;             //!  time when exiting active volume
-    Double32_t fTime;                 //!  time
-    Double32_t fLength_in;            //!  length when entering active volume
-    Double32_t fLength_out;           //!  length when exiting active volume
-    Double32_t fLength;               //!  length
-    Double32_t fELoss;                //!  energy loss
-    Int_t fPosIndex;                  //!
-    TClonesArray* fSofMWPCCollection; //!  The hit collection
-
-    /** Private method AddPoint
-     **
-     ** Adds a TraPoint to the HitCollection
-     **/
+    /** Adds a R3BMwpcPoint to the hit collection **/
     R3BMwpcPoint* AddPoint(Int_t trackID,
                            Int_t detID,
                            Int_t detCopyID,
-                           TVector3 posIn,
-                           TVector3 pos_out,
-                           TVector3 momIn,
-                           TVector3 momOut,
+                           const TVector3& posIn,
+                           const TVector3& posOut,
+                           const TVector3& momIn,
+                           const TVector3& momOut,
                            Double_t time,
                            Double_t length,
                            Double_t eLoss);
 
-    /** Private method ResetParameters
-     **
-     ** Resets the private members for the track parameters
-     **/
+    /** Resets the private members for the track parameters **/
     void ResetParameters();
 
-    ClassDef(R3BMwpc1, 1);
-};
+    // Track information to be stored until the track leaves the active volume
+    TLorentzVector fPosIn; //! position when entering active volume
+    TLorentzVector fMomIn; //! momentum when entering active volume
+    Double_t fTime = 0.;   //! time when entering active volume
+    Double_t fLength = 0.; //! length when entering active volume
+    Double_t fELoss = 0.;  //! energy loss
+    Int_t fPosIndex = 0;   //!
 
-inline void R3BMwpc1::ResetParameters()
-{
-    fTrackID = fVolumeID = 0;
-    fDetCopyID = 0;
-    fPosIn.SetXYZM(0.0, 0.0, 0.0, 0.0);
-    fPosOut.SetXYZM(0.0, 0.0, 0.0, 0.0);
-    fMomIn.SetXYZM(0.0, 0.0, 0.0, 0.0);
-    fMomOut.SetXYZM(0.0, 0.0, 0.0, 0.0);
-    fTime = fLength = fELoss = 0;
-    fPosIndex = 0;
-};
+    std::unique_ptr<TClonesArray> fMwpcPoints; //! The hit collection
 
-#endif
+  public:
+    ClassDefOverride(R3BMwpc1, 1);
+};

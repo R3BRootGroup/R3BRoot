@@ -19,19 +19,16 @@
 #include "R3BMwpcDigitizer.h"
 #include "R3BLogger.h"
 #include "R3BMCTrack.h"
+#include "R3BMwpcHitData.h"
 #include "R3BMwpcPoint.h"
 #include "R3BTGeoPar.h"
 
-#include "FairLogger.h"
-#include "FairRootManager.h"
-#include "FairRuntimeDb.h"
+#include <FairLogger.h>
+#include <FairRootManager.h>
+#include <FairRuntimeDb.h>
 
-#include "TClonesArray.h"
-#include "TMath.h"
-#include "TRandom.h"
-#include "TVector3.h"
-#include <iostream>
-#include <string>
+#include <TMath.h>
+#include <TRandom.h>
 
 // R3BMwpcDigitizer: Default Constructor --------------------------
 R3BMwpcDigitizer::R3BMwpcDigitizer()
@@ -42,46 +39,35 @@ R3BMwpcDigitizer::R3BMwpcDigitizer()
 // R3BMwpcDigitizer: Standard Constructor --------------------------
 R3BMwpcDigitizer::R3BMwpcDigitizer(const TString& name, Int_t iVerbose)
     : FairTask(name + "Digi", iVerbose)
-    , fName(name)
-    , fMCTrack(NULL)
-    , fMwpcPoints(NULL)
-    , fMwpcHits(NULL)
-    , fsigma_x(0.125)
-    , fsigma_y(0.25)
+    , fDetName(name)
 {
 }
 
-// Virtual R3BMwpcDigitizer: Destructor ----------------------------
-R3BMwpcDigitizer::~R3BMwpcDigitizer()
-{
-    R3BLOG(debug, " for " << fName);
-    if (fMwpcHits)
-    {
-        delete fMwpcHits;
-    }
-}
+// R3BMwpcDigitizer: Destructor ----------------------------
+R3BMwpcDigitizer::~R3BMwpcDigitizer() = default;
 
 void R3BMwpcDigitizer::SetParContainers()
 {
-    FairRuntimeDb* rtdb = FairRuntimeDb::instance();
+    auto* rtdb = FairRuntimeDb::instance();
+    R3BLOG_IF(fatal, !rtdb, "FairRuntimeDb not found");
 
-    fMwpcGeoPar = dynamic_cast<R3BTGeoPar*>(rtdb->getContainer(fName + "GeoPar"));
+    fMwpcGeoPar = dynamic_cast<R3BTGeoPar*>(rtdb->getContainer(fDetName + "GeoPar"));
     if (!fMwpcGeoPar)
     {
-        R3BLOG(error, "Could not get access to " + fName + "GeoPar container.");
-        return;
+        R3BLOG(error, "Could not get access to " << fDetName << "GeoPar container.");
     }
     else
     {
-        R3BLOG(info, "Container " + fName + "GeoPar found.");
+        R3BLOG(info, "Container " << fDetName << "GeoPar found.");
     }
 }
 
 void R3BMwpcDigitizer::SetParameter()
 {
-    fsigma_x = fMwpcGeoPar->GetSigmaX();
-    fsigma_y = fMwpcGeoPar->GetSigmaY();
+    fsigma_x = static_cast<Float_t>(fMwpcGeoPar->GetSigmaX());
+    fsigma_y = static_cast<Float_t>(fMwpcGeoPar->GetSigmaY());
 
+    fRot = TRotation(); // start from the identity, this method is also called by ReInit
     fRot.RotateX(-fMwpcGeoPar->GetRotX() * TMath::DegToRad());
     fRot.RotateY(-fMwpcGeoPar->GetRotY() * TMath::DegToRad());
     fRot.RotateZ(-fMwpcGeoPar->GetRotZ() * TMath::DegToRad());
@@ -92,73 +78,75 @@ void R3BMwpcDigitizer::SetParameter()
 // ----   Public method Init  -----------------------------------------
 InitStatus R3BMwpcDigitizer::Init()
 {
-    R3BLOG(info, " for " << fName);
+    R3BLOG(info, " for " << fDetName);
 
     // Get input array
-    FairRootManager* ioman = FairRootManager::Instance();
-    R3BLOG_IF(fatal, !ioman, "FairRootManager not found");
+    auto* ioman = FairRootManager::Instance();
+    if (!ioman)
+    {
+        R3BLOG(fatal, "FairRootManager not found");
+        return kFATAL;
+    }
+
+    if (!fMwpcGeoPar)
+    {
+        R3BLOG(fatal, fDetName << "GeoPar container not found");
+        return kFATAL;
+    }
 
     fMCTrack = dynamic_cast<TClonesArray*>(ioman->GetObject("MCTrack"));
-    fMwpcPoints = dynamic_cast<TClonesArray*>(ioman->GetObject(fName + "Point"));
-    R3BLOG_IF(fatal, !fMwpcPoints, fName + "Point not found");
+    fMwpcPoints = dynamic_cast<TClonesArray*>(ioman->GetObject(fDetName + "Point"));
+    if (!fMCTrack || !fMwpcPoints)
+    {
+        R3BLOG(fatal, "MCTrack or " << fDetName << "Point not found");
+        return kFATAL;
+    }
 
     // Register output array fMwpcHits
-    fMwpcHits = new TClonesArray("R3BMwpcHitData");
-    ioman->Register(fName + "HitData", "Digital response in " + fName, fMwpcHits, kTRUE);
+    fMwpcHits = std::make_unique<TClonesArray>("R3BMwpcHitData");
+    ioman->Register(fDetName + "HitData", "Digital response in " + fDetName, fMwpcHits.get(), kTRUE);
 
     SetParameter();
     return kSUCCESS;
 }
 
 // -----   Public method Execution   --------------------------------------------
-void R3BMwpcDigitizer::Exec(Option_t* opt)
+void R3BMwpcDigitizer::Exec(Option_t* /*option*/)
 {
+    constexpr Int_t MinPdgCode = 1000080160; // Z=8 and A=16
+
     Reset();
+
     // Reading the Input -- Point Data --
-    Int_t nHits = fMwpcPoints->GetEntriesFast();
+    const auto nHits = fMwpcPoints->GetEntriesFast();
     if (nHits == 0)
+    {
         return;
-    // Data from Point level
-    R3BMwpcPoint** pointData;
-    pointData = new R3BMwpcPoint*[nHits];
-    Int_t TrackId = 0, PID = 0;
-    Double_t x = 0., y = 0., z = 0.;
-    TVector3 vpos;
+    }
+
     for (Int_t i = 0; i < nHits; i++)
     {
-        pointData[i] = dynamic_cast<R3BMwpcPoint*>(fMwpcPoints->At(i));
-        TrackId = pointData[i]->GetTrackID();
-
-        R3BMCTrack* Track = dynamic_cast<R3BMCTrack*>(fMCTrack->At(TrackId));
-        PID = Track->GetPdgCode();
-
-        if (PID > 1000080160) // Z=8 and A=16
+        const auto* point = dynamic_cast<const R3BMwpcPoint*>(fMwpcPoints->At(i));
+        const auto* track = point ? dynamic_cast<const R3BMCTrack*>(fMCTrack->At(point->GetTrackID())) : nullptr;
+        if (!track || track->GetPdgCode() <= MinPdgCode)
         {
-            Double_t fX_in = pointData[i]->GetXIn();
-            Double_t fY_in = pointData[i]->GetYIn();
-            Double_t fZ_in = pointData[i]->GetZIn();
-            Double_t fX_out = pointData[i]->GetXOut();
-            Double_t fY_out = pointData[i]->GetYOut();
-            Double_t fZ_out = pointData[i]->GetZOut();
-
-            x = ((fX_in + fX_out) / 2.);
-            y = ((fY_in + fY_out) / 2.);
-            z = ((fZ_in + fZ_out) / 2.);
-            vpos.SetXYZ(x, y, z);
-
-            vpos = fRot * (vpos - fTrans);
-
-            AddHitData(vpos.X() * 10. + gRandom->Gaus(0., fsigma_x),
-                       vpos.Y() * 10. + gRandom->Gaus(0., fsigma_y)); // mm
+            continue;
         }
-    }
-    if (pointData)
-    {
-        delete[] pointData;
+
+        // Center of the track in the detector (cm)
+        TVector3 position((point->GetXIn() + point->GetXOut()) / 2.,
+                          (point->GetYIn() + point->GetYOut()) / 2.,
+                          (point->GetZIn() + point->GetZOut()) / 2.);
+
+        // Position in the frame of the detector
+        position = fRot * (position - fTrans);
+
+        AddHitData(position.X() * 10. + gRandom->Gaus(0., fsigma_x),
+                   position.Y() * 10. + gRandom->Gaus(0., fsigma_y)); // mm
     }
 
-    LOG(info) << "R3B" << fName << "Digitizer: " << fMwpcHits->GetEntriesFast() << " points registered in this event";
-    return;
+    LOG(info) << "R3B" << fDetName << "Digitizer: " << fMwpcHits->GetEntriesFast()
+              << " points registered in this event";
 }
 
 // -----   Public method ReInit   ----------------------------------------------
@@ -172,7 +160,7 @@ InitStatus R3BMwpcDigitizer::ReInit()
 // -----   Public method Reset   -----------------------------------------------
 void R3BMwpcDigitizer::Reset()
 {
-    R3BLOG(debug, " for " << fName);
+    R3BLOG(debug1, " for " << fDetName);
     if (fMwpcHits)
     {
         fMwpcHits->Clear();
@@ -183,9 +171,8 @@ void R3BMwpcDigitizer::Reset()
 R3BMwpcHitData* R3BMwpcDigitizer::AddHitData(Double_t x, Double_t y)
 {
     // It fills the R3BMwpcHitData
-    TClonesArray& clref = *fMwpcHits;
-    Int_t size = clref.GetEntriesFast();
-    return new (clref[size]) R3BMwpcHitData(x, y);
+    auto& clref = *fMwpcHits;
+    return new (clref[clref.GetEntriesFast()]) R3BMwpcHitData(x, y);
 }
 
-ClassImp(R3BMwpcDigitizer);
+ClassImp(R3BMwpcDigitizer)
