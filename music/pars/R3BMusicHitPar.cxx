@@ -17,40 +17,33 @@
 // ------------------------------------------------------------------
 
 #include "R3BMusicHitPar.h"
+#include "R3BLogger.h"
 
-#include "FairLogger.h"
-#include "FairParamList.h"
+#include <FairLogger.h>
+#include <FairParamList.h>
 
-#include "TArrayF.h"
-#include "TMath.h"
-#include "TString.h"
-
-#include <iostream>
+namespace
+{
+    constexpr Int_t NbAngCorParams = 3;
+} // namespace
 
 // ---- Standard Constructor ---------------------------------------------------
 R3BMusicHitPar::R3BMusicHitPar(const char* name, const char* title, const char* context)
     : FairParGenericSet(name, title, context)
-    , fNumParamsZFit(2)
-    , fNumAnodes(8)
 {
     fDetZHitParams = new TArrayF(fNumParamsZFit); // 2 Parameters for Z (Linear fits)
     fIn_use = new TArrayI(fNumAnodes);
     fAnode_pos = new TArrayF(fNumAnodes);
-    fAngCorParams = new TArrayF(3);
+    fAngCorParams = new TArrayF(NbAngCorParams);
 }
 
 // ----  Destructor ------------------------------------------------------------
 R3BMusicHitPar::~R3BMusicHitPar()
 {
-    clear();
-    if (fIn_use)
-        delete fIn_use;
-    if (fAnode_pos)
-        delete fAnode_pos;
-    if (fDetZHitParams)
-        delete fDetZHitParams;
-    if (fAngCorParams)
-        delete fAngCorParams;
+    delete fDetZHitParams;
+    delete fIn_use;
+    delete fAnode_pos;
+    delete fAngCorParams;
 }
 
 // ----  Method clear ----------------------------------------------------------
@@ -63,16 +56,17 @@ void R3BMusicHitPar::clear()
 // ----  Method putParams ------------------------------------------------------
 void R3BMusicHitPar::putParams(FairParamList* list)
 {
-    LOG(info) << "R3BMusicHitPar::putParams() called";
+    R3BLOG(info, "called");
     if (!list)
     {
+        R3BLOG(error, "Could not find FairParamList");
         return;
     }
 
-    LOG(info) << "Nb Anodes: " << fNumAnodes;
+    R3BLOG(info, "Nb of anodes: " << fNumAnodes);
     list->add("musicAnodeNumberPar", fNumAnodes);
 
-    fAngCorParams->Set(3);
+    fAngCorParams->Set(NbAngCorParams);
     list->add("musicAngCorHitPar", *fAngCorParams);
 
     fIn_use->Set(fNumAnodes);
@@ -81,7 +75,7 @@ void R3BMusicHitPar::putParams(FairParamList* list)
     fAnode_pos->Set(fNumAnodes);
     list->add("musicAnodePosPar", *fAnode_pos);
 
-    LOG(info) << "Nb of parameters for charge-Z: " << fNumParamsZFit;
+    R3BLOG(info, "Nb of parameters for charge-Z: " << fNumParamsZFit);
     list->add("musicZHitParamsFitPar", fNumParamsZFit);
     fDetZHitParams->Set(fNumParamsZFit);
     list->add("musicZHitPar", *fDetZHitParams);
@@ -90,62 +84,58 @@ void R3BMusicHitPar::putParams(FairParamList* list)
 // ----  Method getParams ------------------------------------------------------
 Bool_t R3BMusicHitPar::getParams(FairParamList* list)
 {
-    LOG(info) << "R3BMusicHitPar::getParams() called";
+    R3BLOG(info, "called");
     if (!list)
     {
-        LOG(error) << "Could not initialize FairParamList";
+        R3BLOG(error, "Could not find FairParamList");
         return kFALSE;
     }
 
-    if (!list->fill("musicAnodeNumberPar", &fNumAnodes))
+    const auto fill = [list](const char* name, auto* value)
     {
-        LOG(error) << "Could not initialize musicAnodeNumberPar";
+        const bool found = list->fill(name, value);
+        if (!found)
+        {
+            LOG(error) << "Could not initialize " << name;
+        }
+        return found;
+    };
+
+    if (!fill("musicAnodeNumberPar", &fNumAnodes))
+    {
         return kFALSE;
     }
-    LOG(info) << "Nb Anodes: " << fNumAnodes;
+    R3BLOG(info, "Nb of anodes: " << fNumAnodes);
 
-    fAngCorParams->Set(3);
-    if (!(list->fill("musicAngCorHitPar", fAngCorParams)))
+    // The angular correction is optional
+    fAngCorParams->Set(NbAngCorParams);
+    if (!list->fill("musicAngCorHitPar", fAngCorParams))
     {
         LOG(warn) << "Could not initialize musicAngCorHitPar";
     }
 
     fIn_use->Set(fNumAnodes);
-    if (!(list->fill("musicInUsePar", fIn_use)))
+    if (!fill("musicInUsePar", fIn_use))
     {
-        LOG(error) << "Could not initialize musicInUsePar";
         return kFALSE;
     }
 
     fAnode_pos->Set(fNumAnodes);
-    if (!(list->fill("musicAnodePosPar", fAnode_pos)))
+    if (!fill("musicAnodePosPar", fAnode_pos) || !fill("musicZHitParamsFitPar", &fNumParamsZFit))
     {
-        LOG(error) << "Could not initialize musicAnodePosPar";
         return kFALSE;
     }
 
-    if (!list->fill("musicZHitParamsFitPar", &fNumParamsZFit))
-    {
-        LOG(error) << "Could not initialize musicZHitParamsFitPar";
-        return kFALSE;
-    }
-
-    LOG(info) << "Nb of parameters for charge-Z: " << fNumParamsZFit;
+    R3BLOG(info, "Nb of parameters for charge-Z: " << fNumParamsZFit);
     fDetZHitParams->Set(fNumParamsZFit);
-    if (!(list->fill("musicZHitPar", fDetZHitParams)))
-    {
-        LOG(error) << "Could not initialize musicZHitPar";
-        return kFALSE;
-    }
-
-    return kTRUE;
+    return fill("musicZHitPar", fDetZHitParams);
 }
 
 // ----  Method printParams ----------------------------------------------------
 void R3BMusicHitPar::printParams()
 {
-    LOG(info) << "R3BMusicHitPar::Music detector Parameters";
-    LOG(info) << "R3BMusicHitPar::Music anodes in use: ";
+    R3BLOG(info, "Music detector Parameters");
+    R3BLOG(info, "Music anodes in use: ");
     for (Int_t j = 0; j < fNumAnodes; j++)
     {
         LOG(info) << "Anode " << j + 1 << " in use " << fIn_use->GetAt(j) << ", Position-Z: " << fAnode_pos->GetAt(j);
@@ -158,4 +148,4 @@ void R3BMusicHitPar::printParams()
     }
 }
 
-ClassImp(R3BMusicHitPar);
+ClassImp(R3BMusicHitPar)

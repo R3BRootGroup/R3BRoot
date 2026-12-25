@@ -19,8 +19,8 @@
 class TClonesArray;
 
 #define NUM_MUSIC_ANODES 100
-// anodes 0 to 7 : energy and time
-// anode 8 and 9 : reference times
+// anodes 1 to 8 : energy and time
+// anode 9 and 10 : reference times
 
 struct EXT_STR_h101_MUSIC_t;
 typedef struct EXT_STR_h101_MUSIC_t EXT_STR_h101_MUSIC;

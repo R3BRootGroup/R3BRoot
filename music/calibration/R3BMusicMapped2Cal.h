@@ -17,21 +17,17 @@
 // -----        Created 24/11/19  by J.L. Rodriguez-Sanchez    -----
 // -----------------------------------------------------------------
 
-#ifndef R3BMusicMapped2Cal_H
-#define R3BMusicMapped2Cal_H
+#pragma once
 
-#include "FairTask.h"
-#include "R3BMusicCalData.h"
-#include "R3BMusicMappedData.h"
-#include "TH1F.h"
-#include <TRandom.h>
+#include <FairTask.h>
 
-#define MAX_MULT_MUSIC_CAL 100
-#define MAX_NB_MUSICANODE 8
-#define MAX_NB_MUSICTREF 2
+#include <Rtypes.h>
+#include <TArrayF.h>
+#include <TClonesArray.h>
 
-class TClonesArray;
-class R3BCoarseTimeStitch;
+#include <memory>
+
+class R3BMusicCalData;
 class R3BMusicCalPar;
 
 class R3BMusicMapped2Cal : public FairTask
@@ -44,22 +40,22 @@ class R3BMusicMapped2Cal : public FairTask
     R3BMusicMapped2Cal(const char* name, Int_t iVerbose = 1);
 
     /** Destructor **/
-    virtual ~R3BMusicMapped2Cal();
+    ~R3BMusicMapped2Cal() override;
 
     /** Virtual method Exec **/
-    virtual void Exec(Option_t*);
+    void Exec(Option_t* /*option*/) override;
 
     /** Virtual method Reset **/
     virtual void Reset();
 
-    virtual void SetParContainers();
+    void SetParContainers() override;
 
     // Fair specific
     /** Virtual method Init **/
-    virtual InitStatus Init();
+    InitStatus Init() override;
 
     /** Virtual method ReInit **/
-    virtual InitStatus ReInit();
+    InitStatus ReInit() override;
 
     /** Accessor to select online mode **/
     void SetOnline(Bool_t option) { fOnline = option; }
@@ -67,33 +63,23 @@ class R3BMusicMapped2Cal : public FairTask
   private:
     void SetParameters();
 
-    Int_t fNumAnodes;
-    Int_t fMaxMult;
-    Int_t fNumParams;
-    Int_t fNumPosParams;
-    Int_t fNumAnodesRef;
-    Int_t fMaxSigma;
-    TArrayF* CalParams;
-    TArrayF* PosParams;
-
-    Int_t mulanode[MAX_NB_MUSICANODE + MAX_NB_MUSICTREF];
-    Double_t energy[MAX_MULT_MUSIC_CAL][MAX_NB_MUSICANODE + MAX_NB_MUSICTREF];
-    Double_t dtime[MAX_MULT_MUSIC_CAL][MAX_NB_MUSICANODE + MAX_NB_MUSICTREF];
-
-    Bool_t fOnline; // Don't store data for online
-
-    R3BCoarseTimeStitch* fTimeStitch;
-    R3BMusicCalPar* fCal_Par;         /**< Parameter container. >*/
-    TClonesArray* fMusicMappedDataCA; /**< Array with Music Mapped-input data. >*/
-    TClonesArray* fMusicCalDataCA;    /**< Array with Music Cal-output data. >*/
-
     /** Private method AddCalData **/
-    //** Adds a MusicCalData to the anodeCalCollection
+    //** Adds a MusicCalData to the anodeCalCollection, anodeid is 1-based
     R3BMusicCalData* AddCalData(UShort_t anodeid, Double_t dtime, Double_t energy);
+
+    Int_t fNumAnodes = 8;
+    Int_t fNumParams = 3;
+    Int_t fNumPosParams = 2;
+    Bool_t fOnline = false; // Don't store data for online
+
+    const TArrayF* fCalParams = nullptr; //! owned by the parameter container
+    const TArrayF* fPosParams = nullptr; //! owned by the parameter container
+
+    R3BMusicCalPar* fCal_Par = nullptr;            //! Parameter container
+    TClonesArray* fMusicMappedDataCA = nullptr;    //! Array with Music Mapped-input data
+    std::unique_ptr<TClonesArray> fMusicCalDataCA; //! Array with Music Cal-output data
 
   public:
     // Class definition
-    ClassDef(R3BMusicMapped2Cal, 1)
+    ClassDefOverride(R3BMusicMapped2Cal, 2);
 };
-
-#endif

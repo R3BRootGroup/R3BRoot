@@ -1,6 +1,6 @@
 /******************************************************************************
- *   Copyright (C) 2021 GSI Helmholtzzentrum für Schwerionenforschung GmbH    *
- *   Copyright (C) 2021-2023 Members of R3B Collaboration                     *
+ *   Copyright (C) 2019 GSI Helmholtzzentrum für Schwerionenforschung GmbH    *
+ *   Copyright (C) 2019-2026 Members of R3B Collaboration                     *
  *                                                                            *
  *             This software is distributed under the terms of the            *
  *                 GNU General Public Licence (GPL) version 3,                *
@@ -16,15 +16,17 @@
 // -----          Created 18/10/21 by JL Rodriguez            -----
 // ----------------------------------------------------------------
 
-#ifndef R3BMusicDigitizer_H
-#define R3BMusicDigitizer_H 1
+#pragma once
 
-#include "FairTask.h"
-#include "R3BMusicCalData.h"
+#include <FairTask.h>
+
 #include <Rtypes.h>
-#include <string>
+#include <TClonesArray.h>
+#include <TString.h>
 
-class TClonesArray;
+#include <memory>
+
+class R3BMusicCalData;
 
 class R3BMusicDigitizer : public FairTask
 {
@@ -45,7 +47,7 @@ class R3BMusicDigitizer : public FairTask
     InitStatus ReInit() override;
 
     /** Method Exec **/
-    void Exec(Option_t*) override;
+    void Exec(Option_t* /*option*/) override;
 
     /** Method Reset **/
     void Reset();
@@ -54,18 +56,17 @@ class R3BMusicDigitizer : public FairTask
     void SetPosResolution(double sig) { fSigmaX = sig; }
 
   private:
-    TString fName;
-    double fSigmaX;
-    TClonesArray* fMCTrack;
-    TClonesArray* fMusicPoints;
-    TClonesArray* fMusicCal;
-
     // Add a MusicCalData to the HitCollection
-    R3BMusicCalData* AddHitData(int anodeId, double pos, double e);
+    R3BMusicCalData* AddHitData(int anodeId, double pos, double energy);
+
+    TString fDetName;      // Name of the detector
+    double fSigmaX = 0.03; // Position resolution in mm
+
+    TClonesArray* fMCTrack = nullptr;        //! Array with the MC tracks
+    TClonesArray* fMusicPoints = nullptr;    //! Array with Point input data
+    std::unique_ptr<TClonesArray> fMusicCal; //! Array with Cal output data
 
   public:
     // Class definition
-    ClassDefOverride(R3BMusicDigitizer, 1);
+    ClassDefOverride(R3BMusicDigitizer, 2);
 };
-
-#endif /* R3BMusicDigitizer_H */

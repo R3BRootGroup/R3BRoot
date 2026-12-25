@@ -1,6 +1,6 @@
 /******************************************************************************
- *   Copyright (C) 2021 GSI Helmholtzzentrum für Schwerionenforschung GmbH    *
- *   Copyright (C) 2021-2023 Members of R3B Collaboration                     *
+ *   Copyright (C) 2019 GSI Helmholtzzentrum für Schwerionenforschung GmbH    *
+ *   Copyright (C) 2019-2026 Members of R3B Collaboration                     *
  *                                                                            *
  *             This software is distributed under the terms of the            *
  *                 GNU General Public Licence (GPL) version 3,                *
@@ -16,22 +16,18 @@
 // -----          Created 18/10/21 by JL Rodriguez            -----
 // ----------------------------------------------------------------
 
-#include "FairLogger.h"
-#include "FairRootManager.h"
-#include "FairRunAna.h"
-#include "FairRuntimeDb.h"
-#include "TClonesArray.h"
-
-#include "TMath.h"
-#include "TRandom.h"
-#include <iostream>
-#include <string>
-
+#include "R3BMusicDigitizer.h"
 #include "R3BLogger.h"
 #include "R3BMCTrack.h"
 #include "R3BMusicCalData.h"
-#include "R3BMusicDigitizer.h"
+#include "R3BMusicLayout.h"
 #include "R3BMusicPoint.h"
+
+#include <FairRootManager.h>
+
+#include <TRandom.h>
+
+#include <array>
 
 // R3BMusicDigitizer: Default Constructor --------------------------
 R3BMusicDigitizer::R3BMusicDigitizer()
@@ -42,94 +38,91 @@ R3BMusicDigitizer::R3BMusicDigitizer()
 // R3BMusicDigitizer: Standard Constructor --------------------------
 R3BMusicDigitizer::R3BMusicDigitizer(const TString& name, Int_t iVerbose)
     : FairTask("R3B" + name + "Digitizer", iVerbose)
-    , fName(name)
-    , fMCTrack(nullptr)
-    , fMusicPoints(nullptr)
-    , fMusicCal(nullptr)
-    , fSigmaX(0.03) // mm
+    , fDetName(name)
 {
 }
 
-// Virtual R3BMusicDigitizer: Destructor ----------------------------
-R3BMusicDigitizer::~R3BMusicDigitizer()
-{
-    R3BLOG(debug1, "for " << fName);
-    if (fMusicCal)
-    {
-        delete fMusicCal;
-    }
-}
+// R3BMusicDigitizer: Destructor ----------------------------
+R3BMusicDigitizer::~R3BMusicDigitizer() = default;
 
 // ----   Public method Init  -----------------------------------------
 InitStatus R3BMusicDigitizer::Init()
 {
-    R3BLOG(info, "for " << fName);
+    R3BLOG(info, "for " << fDetName);
 
     // Get input array
-    FairRootManager* ioman = FairRootManager::Instance();
-    R3BLOG_IF(fatal, !ioman, "FairRootManager not found.");
+    auto* ioman = FairRootManager::Instance();
+    if (!ioman)
+    {
+        R3BLOG(fatal, "FairRootManager not found.");
+        return kFATAL;
+    }
 
     fMCTrack = dynamic_cast<TClonesArray*>(ioman->GetObject("MCTrack"));
-    R3BLOG_IF(fatal, !fMCTrack, "MCTrack not found.");
-
-    fMusicPoints = dynamic_cast<TClonesArray*>(ioman->GetObject(fName + "Point"));
-    R3BLOG_IF(fatal, !fMusicPoints, fName << "Point not found.");
+    fMusicPoints = dynamic_cast<TClonesArray*>(ioman->GetObject(fDetName + "Point"));
+    if (!fMCTrack || !fMusicPoints)
+    {
+        R3BLOG(fatal, "MCTrack or " << fDetName << "Point not found.");
+        return kFATAL;
+    }
 
     // Register output array fMusicCal
-    fMusicCal = new TClonesArray("R3BMusicCalData");
-    ioman->Register(fName + "CalData", "Digital response in " + fName, fMusicCal, kTRUE);
+    fMusicCal = std::make_unique<TClonesArray>("R3BMusicCalData");
+    ioman->Register(fDetName + "CalData", "Digital response in " + fDetName, fMusicCal.get(), kTRUE);
 
     return kSUCCESS;
 }
 
 // -----   Public method Execution   --------------------------------------------
-void R3BMusicDigitizer::Exec(Option_t*)
+void R3BMusicDigitizer::Exec(Option_t* /*option*/)
 {
+    using R3B::Music::NbAnodes;
+    constexpr int MinPdgCode = 1000020040; // Z=2 and A=4
+
     Reset();
+
     // Reading the Input -- Point Data --
-    int nHits = fMusicPoints->GetEntriesFast();
+    const auto nHits = fMusicPoints->GetEntriesFast();
     if (nHits == 0)
     {
         return;
     }
 
-    int TrackId = 0, PID = 0, anodeId = 0;
-    int NbAnodes = 8;
-    double x[8], y = 0., z = 0.;
-    double eloss[8];
-    for (int i = 0; i < NbAnodes; i++)
-    {
-        x[i] = 0.;
-        eloss[i] = 0.;
-    }
-
+    std::array<double, NbAnodes> posX{};
+    std::array<double, NbAnodes> eloss{};
     for (int i = 0; i < nHits; i++)
     {
         // Data from Point
-        auto pointData = dynamic_cast<R3BMusicPoint*>(fMusicPoints->At(i));
-        TrackId = pointData->GetTrackID();
-
-        auto Track = dynamic_cast<R3BMCTrack*>(fMCTrack->At(TrackId));
-        PID = Track->GetPdgCode();
-        anodeId = pointData->GetDetCopyID() - 1;
-        eloss[anodeId] = eloss[anodeId] + pointData->GetEnergyLoss() * 1e3; // MeV
-
-        if (PID > 1000020040) // Z=2 and A=4
+        const auto* point = dynamic_cast<const R3BMusicPoint*>(fMusicPoints->At(i));
+        if (!point)
         {
-            double fX_in = pointData->GetXIn();
-            double fX_out = pointData->GetXOut();
-            x[anodeId] = (fX_out + fX_in) * 5. + gRandom->Gaus(0., fSigmaX); // mm
+            continue;
+        }
+
+        const auto anodeId = point->GetDetCopyID() - 1; // 0-based
+        if (anodeId < 0 || anodeId >= NbAnodes)
+        {
+            R3BLOG(warn, "Copy number of the anode is " << point->GetDetCopyID());
+            continue;
+        }
+        eloss[anodeId] += point->GetEnergyLoss() * 1e3; // MeV
+
+        const auto* track = dynamic_cast<const R3BMCTrack*>(fMCTrack->At(point->GetTrackID()));
+        if (track && track->GetPdgCode() > MinPdgCode)
+        {
+            posX[anodeId] = (point->GetXOut() + point->GetXIn()) * 5. + gRandom->Gaus(0., fSigmaX); // mm
         }
     }
 
     for (int i = 0; i < NbAnodes; i++)
+    {
         if (eloss[i] > 0.)
         {
-            AddHitData(i + 1, x[i], eloss[i]);
+            AddHitData(i + 1, posX[i], eloss[i]); // the anodes are 1-based in the output data
         }
+    }
 
     R3BLOG(info, fMusicCal->GetEntriesFast() << " points registered in this event");
-    return;
 }
 
 // -----   Public method ReInit   ----------------------------------------------
@@ -138,20 +131,19 @@ InitStatus R3BMusicDigitizer::ReInit() { return kSUCCESS; }
 // -----   Public method Reset   -----------------------------------------------
 void R3BMusicDigitizer::Reset()
 {
-    LOG(debug) << "Clearing R3B" + fName + "Digitizer Structure";
+    R3BLOG(debug1, "for " << fDetName);
     if (fMusicCal)
     {
         fMusicCal->Clear();
     }
 }
 
-// -----   Private method AddR3BHitData  -------------------------------------------
-R3BMusicCalData* R3BMusicDigitizer::AddHitData(int anodeId, double pos, double e)
+// -----   Private method AddHitData  -------------------------------------------
+R3BMusicCalData* R3BMusicDigitizer::AddHitData(int anodeId, double pos, double energy)
 {
     // It fills the R3BMusicCalData
-    TClonesArray& clref = *fMusicCal;
-    int size = clref.GetEntriesFast();
-    return new (clref[size]) R3BMusicCalData(anodeId, pos, e);
+    auto& clref = *fMusicCal;
+    return new (clref[clref.GetEntriesFast()]) R3BMusicCalData(anodeId, pos, energy);
 }
 
-ClassImp(R3BMusicDigitizer);
+ClassImp(R3BMusicDigitizer)

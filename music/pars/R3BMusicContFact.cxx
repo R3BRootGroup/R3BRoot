@@ -22,18 +22,14 @@
 //
 
 #include "R3BMusicContFact.h"
-
-#include "FairLogger.h"
-#include "FairParAsciiFileIo.h"
-#include "FairParRootFileIo.h"
-#include "FairRuntimeDb.h"
-
 #include "R3BLogger.h"
 #include "R3BMusicCalPar.h"
 #include "R3BMusicHitPar.h"
 #include "R3BTGeoPar.h"
 
-#include "TClass.h"
+#include <FairRuntimeDb.h>
+
+#include <string_view>
 
 static R3BMusicContFact gR3BMusicContFact;
 
@@ -48,43 +44,40 @@ R3BMusicContFact::R3BMusicContFact()
 
 void R3BMusicContFact::setAllContainers()
 {
-    // Creates the Container objects with all accepted contexts and adds them to
-    // the list of containers for the STS library.
+    const auto addContainer = [this](const char* name, const char* title, const char* context)
+    {
+        auto* container = new FairContainer(name, title, context); // owned by the list of containers
+        container->addContext(context);
+        containers->Add(container);
+    };
 
-    auto* p1 = new FairContainer("musicCalPar", "MUSIC Cal Parameters", "MusicCalParContext");
-    p1->addContext("MusicCalParContext");
-
-    containers->Add(p1);
-
-    auto* p2 = new FairContainer("musicHitPar", "MUSIC Hit Parameters", "MusicHitParContext");
-    p2->addContext("MusicHitParContext");
-
-    containers->Add(p2);
-
-    auto* p3 = new FairContainer("MusicGeoPar", "Music geometry parameters", "GeometryParameterContext");
-    p3->addContext("GeometryParameterContext");
-
-    containers->Add(p3);
+    addContainer("musicCalPar", "MUSIC Cal Parameters", "MusicCalParContext");
+    addContainer("musicHitPar", "MUSIC Hit Parameters", "MusicHitParContext");
+    addContainer("MusicGeoPar", "Music geometry parameters", "GeometryParameterContext");
 }
 
-FairParSet* R3BMusicContFact::createContainer(FairContainer* c)
+FairParSet* R3BMusicContFact::createContainer(FairContainer* container)
 {
-    const char* name = c->GetName();
+    const std::string_view name = container->GetName();
     R3BLOG(info, "Create container name: " << name);
-    FairParSet* p = 0;
-    if (strcmp(name, "musicCalPar") == 0)
+
+    const auto fullName = container->getConcatName();
+    const auto* title = container->GetTitle();
+    const auto* context = container->getContext();
+
+    if (name == "musicCalPar")
     {
-        p = new R3BMusicCalPar(c->getConcatName().Data(), c->GetTitle(), c->getContext());
+        return new R3BMusicCalPar(fullName.Data(), title, context);
     }
-    else if (strcmp(name, "musicHitPar") == 0)
+    if (name == "musicHitPar")
     {
-        p = new R3BMusicHitPar(c->getConcatName().Data(), c->GetTitle(), c->getContext());
+        return new R3BMusicHitPar(fullName.Data(), title, context);
     }
-    else if (strcmp(name, "MusicGeoPar") == 0)
+    if (name == "MusicGeoPar")
     {
-        p = new R3BTGeoPar(c->getConcatName().Data(), c->GetTitle(), c->getContext());
+        return new R3BTGeoPar(fullName.Data(), title, context);
     }
-    return p;
+    return nullptr;
 }
 
 ClassImp(R3BMusicContFact)

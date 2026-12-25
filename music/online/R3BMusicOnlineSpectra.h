@@ -19,28 +19,26 @@
 
 #pragma once
 
-#include "FairTask.h"
-#include "TCanvas.h"
-#include "TH1.h"
-#include "TH2F.h"
-#include "TMath.h"
+#include <FairTask.h>
+
+#include <Rtypes.h>
+#include <TString.h>
+
 #include <array>
-#include <cstdlib>
-#include <fstream>
-#include <iostream>
-#include <sstream>
+#include <vector>
 
-#define NbAnodesMus 8
-
-class TClonesArray;
 class R3BEventHeader;
+class TCanvas;
+class TClonesArray;
+class TH1;
+class TH1F;
+class TH2F;
 
 /**
  * This tasks reads MusIC data and plots online histograms
  */
 class R3BMusicOnlineSpectra : public FairTask
 {
-
   public:
     /**
      * Default constructor.
@@ -60,7 +58,7 @@ class R3BMusicOnlineSpectra : public FairTask
      * Destructor.
      * Frees the memory used by the object.
      */
-    virtual ~R3BMusicOnlineSpectra();
+    ~R3BMusicOnlineSpectra() override = default;
 
     /**
      * Method for task initialization.
@@ -68,78 +66,99 @@ class R3BMusicOnlineSpectra : public FairTask
      * the event loop.
      * @return Initialization status. kSUCCESS, kERROR or kFATAL.
      */
-    virtual InitStatus Init();
+    InitStatus Init() override;
 
     /**
      * Method for event loop implementation.
      * Is called by the framework every time a new event is read.
      * @param option an execution option.
      */
-    virtual void Exec(Option_t* option);
+    void Exec(Option_t* /*option*/) override;
 
     /**
      * A method for finish of processing of an event.
      * Is called by the framework for each event after executing
      * the tasks.
      */
-    virtual void FinishEvent();
+    void FinishEvent() override;
 
     /**
      * Method for finish of the task execution.
      * Is called by the framework after processing the event loop.
      */
-    virtual void FinishTask();
+    void FinishTask() override;
 
     /**
      * Methods to clean histograms.
      */
     virtual void Reset_Histo();
 
+    /** If it is not set, the ExpId of the event header is used **/
     void SetExpId(Int_t exp) { fExpId = exp; }
 
   private:
-    TClonesArray* fMappedItemsMus; /**< Array with mapped items. */
-    TClonesArray* fCalItemsMus;    /**< Array with cal items. */
-    TClonesArray* fHitItemsMus;    /**< Array with hit items. */
+    void CreateMappedHistos();
+    void CreateCalHistos();
+    void CreateHitHistos();
 
-    // check for trigger should be done globally (somewhere else)
-    R3BEventHeader* header; /**< Event header.      */
-    Int_t fNEvents;         /**< Event counter.     */
-    Int_t fExpId;
-    Int_t fERange;
-    Int_t fZRange;
-    Double_t fE[NbAnodesMus], fT[NbAnodesMus + 2];
-    Int_t multhit[NbAnodesMus + 2];
+    void FillMappedHistos();
+    void FillCalHistos();
+    void FillHitHistos();
 
-    // Canvas
-    TCanvas* cMusMap_E;
-    TCanvas* cMusMap_EvsDT;
-    TCanvas* cMusMap_DT;
-    TCanvas* cMusCal_Pos;
-    TCanvas *cMusMap_ESum, *cMus_EsumvsDT, *cMusMap_ESum1, *cMusMap_ESum2, *cMusMap_DTvsDT;
-    TCanvas* cMusMap_ESum_vs_diffDT;
+    /** Draws the histogram and adds it to the list of histograms to be reset **/
+    void AddHist(TCanvas* canvas, Int_t pad, TH1* hist, const char* xTitle, const char* yTitle);
+
+    TClonesArray* fMappedItemsMus = nullptr; //! Array with mapped items
+    TClonesArray* fCalItemsMus = nullptr;    //! Array with cal items
+    TClonesArray* fHitItemsMus = nullptr;    //! Array with hit items
+
+    R3BEventHeader* fHeader = nullptr; //! Event header
+    Int_t fNEvents = 0;                // Event counter
+    Int_t fExpId = 0;
+    Int_t fERange = 8192;
+    Int_t fZRange = 40;
+
+    // Canvases and histograms are owned by ROOT
+    TCanvas* cMusMap_E = nullptr;              //!
+    TCanvas* cMusMap_EvsDT = nullptr;          //!
+    TCanvas* cMusMap_DT = nullptr;             //!
+    TCanvas* cMusMap_DTvsDT = nullptr;         //!
+    TCanvas* cMusMap_ESum = nullptr;           //!
+    TCanvas* cMusMap_ESum1 = nullptr;          //!
+    TCanvas* cMusMap_ESum2 = nullptr;          //!
+    TCanvas* cMusMap_ESum_vs_diffDT = nullptr; //!
+    TCanvas* cMus_EsumvsDT = nullptr;          //!
+    TCanvas* cMus_Mult = nullptr;              //!
+    TCanvas* cMus_Multhit = nullptr;           //!
+    TCanvas* cMus_TRef_TTrigger = nullptr;     //!
+    TCanvas* cMusCal_Pos = nullptr;            //!
+    TCanvas* cMus_Z = nullptr;                 //!
+    TCanvas* cMus_theta = nullptr;             //!
+    TCanvas* cMus_zvstheta = nullptr;          //!
+
+    std::vector<TH1*> fHistos; //! All the histograms
 
     // Histograms for Mapped data
-    TH1F* fh1_Musmap_mult;
-    TH2F* fh2_Musmap_multhit;
-    TH1F* fh1_Mus_treftrigger;
-    TH1F* fh1_Musmap_E[NbAnodesMus];
-    TH1F* fh1_Musmap_DT[NbAnodesMus];
-    TH1F* fh1_Mus_ESum[3];
-    TH2F* fh2_Mus_ESum;
-    TH2F* fh2_Mus_ESum_vs_DT;
-    TH2F* fh2_Mus_EneRawVsDriftTime[NbAnodesMus];
-    TH2F* fh2_Mus_DTvsDT[NbAnodesMus - 1];
-    TH2F* fh2_Mus_ESum_vs_diffDT;
+    TH1F* fh1_Musmap_mult = nullptr;              //!
+    TH2F* fh2_Musmap_multhit = nullptr;           //!
+    TH1F* fh1_Mus_treftrigger = nullptr;          //!
+    std::vector<TH1F*> fh1_Musmap_E;              //! one per anode
+    std::vector<TH1F*> fh1_Musmap_DT;             //! one per anode
+    std::vector<TH2F*> fh2_Mus_EneRawVsDriftTime; //! one per anode
+    std::vector<TH2F*> fh2_Mus_DTvsDT;            //! one per pair of consecutive anodes
+    std::array<TH1F*, 3> fh1_Mus_ESum{};          //! first half of the anodes, second half, and all
+    TH2F* fh2_Mus_ESum = nullptr;                 //!
+    TH2F* fh2_Mus_ESum_vs_DT = nullptr;           //!
+    TH2F* fh2_Mus_ESum_vs_diffDT = nullptr;       //!
 
     // Histograms for Cal data
-    TH1F* fh1_Muscal_Pos[NbAnodesMus];
+    std::vector<TH1F*> fh1_Muscal_Pos; //! one per anode
 
     // Histograms for Hit data
-    TH1F* fh1_Mushit_z;
-    TH1F* fh1_Mushit_theta;
-    TH2F* fh2_Mushit_zvstheta;
+    TH1F* fh1_Mushit_z = nullptr;        //!
+    TH1F* fh1_Mushit_theta = nullptr;    //!
+    TH2F* fh2_Mushit_zvstheta = nullptr; //!
 
   public:
-    ClassDef(R3BMusicOnlineSpectra, 1)
+    ClassDefOverride(R3BMusicOnlineSpectra, 2)
 };
