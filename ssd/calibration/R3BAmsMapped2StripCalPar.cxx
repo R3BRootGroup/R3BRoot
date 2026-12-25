@@ -16,160 +16,119 @@
 // -----             Created 29/05/18  by J.L. Rodriguez-Sanchez       -----
 // -------------------------------------------------------------------------
 
-// ROOT headers
-#include "TCanvas.h"
-#include "TClonesArray.h"
-#include "TF1.h"
-#include "TGeoMatrix.h"
-#include "TGraph.h"
-#include "TH1F.h"
-#include "TMath.h"
-#include "TObjArray.h"
-#include "TRandom.h"
-#include "TVector3.h"
-#include <iostream>
-#include <stdlib.h>
-
-// Fair headers
-#include "FairLogger.h"
-#include "FairRootManager.h"
-#include "FairRunAna.h"
-#include "FairRuntimeDb.h"
-#include "TGeoManager.h"
-
 // R3B headers
 #include "R3BAmsMapped2StripCalPar.h"
+#include "R3BAmsLayout.h"
 #include "R3BAmsMappedData.h"
 #include "R3BAmsMappingPar.h"
 #include "R3BAmsStripCalPar.h"
-#include "R3BEventHeader.h"
+#include "R3BLogger.h"
+#include "R3BShared.h"
 
-using namespace std;
+// Fair headers
+#include <FairRootManager.h>
+#include <FairRuntimeDb.h>
+
+// ROOT headers
+#include <TCanvas.h>
+#include <TClonesArray.h>
+#include <TF1.h>
+#include <TGraph.h>
+#include <TH1F.h>
+
+#include <algorithm>
+#include <fstream>
+
+namespace
+{
+    constexpr Int_t NbParams = 3; // Gaussian function: constant, mean and sigma
+} // namespace
 
 // R3BAmsMapped2StripCalPar: Default Constructor --------------------------
 R3BAmsMapped2StripCalPar::R3BAmsMapped2StripCalPar()
-    : FairTask("R3B AMS Pedestal Finder", 1)
-    , fMap_Par(NULL)
-    , fStrip_Par(NULL)
-    , fAmsMappedDataCA(NULL)
-    , fNumDets(6)
-    , fNumStrips(1024)
-    , fNumStripsS(640)
-    , fNumStripsK(384)
-    , fMaxSigma(5)
-    , fMinStadistics(1000)
-    , fMapHistos_left(0)
-    , fMapHistos_right(4000)
-    , fMapHistos_bins(4000)
-    , fSigma(0)
-    , fMean(0)
-    , fPrint(kFALSE)
+    : R3BAmsMapped2StripCalPar("R3B AMS Pedestal Finder", 1)
 {
 }
 
 // R3BAmsMapped2StripCalPar: Standard Constructor --------------------------
 R3BAmsMapped2StripCalPar::R3BAmsMapped2StripCalPar(const TString& name, Int_t iVerbose)
     : FairTask(name, iVerbose)
-    , fMap_Par(NULL)
-    , fStrip_Par(NULL)
-    , fAmsMappedDataCA(NULL)
-    , fNumDets(6)
-    , fNumStrips(1024)
-    , fNumStripsS(640)
-    , fNumStripsK(384)
-    , fMaxSigma(5)
-    , fMinStadistics(1000)
-    , fMapHistos_left(0)
-    , fMapHistos_right(4000)
-    , fMapHistos_bins(4000)
-    , fSigma(0)
-    , fMean(0)
-    , fPrint(kFALSE)
 {
-}
-
-// R3BAmsMapped2StripCalPar: Destructor ----------------------------------------
-R3BAmsMapped2StripCalPar::~R3BAmsMapped2StripCalPar()
-{
-    LOG(info) << "R3BAmsMapped2StripCalPar: Delete instance";
-    if (fAmsMappedDataCA)
-        delete fAmsMappedDataCA;
 }
 
 void R3BAmsMapped2StripCalPar::SetParContainers()
 {
     // Parameter Container
     // Reading amsMappingPar from FairRuntimeDb
-    FairRuntimeDb* rtdb = FairRuntimeDb::instance();
-    if (!rtdb)
-    {
-        LOG(error) << "FairRuntimeDb not opened!";
-    }
+    auto* rtdb = FairRuntimeDb::instance();
+    R3BLOG_IF(fatal, !rtdb, "FairRuntimeDb not found");
 
     fMap_Par = dynamic_cast<R3BAmsMappingPar*>(rtdb->getContainer("amsMappingPar"));
     if (!fMap_Par)
     {
-        LOG(error) << "R3BAmsMapped2StripCalPar::Init() Couldn't get handle on amsMappingPar container";
+        R3BLOG(error, "Couldn't get handle on amsMappingPar container");
     }
     else
     {
-        LOG(info) << "R3BAmsMapped2StripCalPar:: amsMappingPar container open";
+        R3BLOG(info, "amsMappingPar container open");
     }
 }
 
 void R3BAmsMapped2StripCalPar::SetParameter()
 {
-    if (!fMap_Par)
-    {
-        LOG(warn) << "R3BAmsMapped2StripCalPar::Container amsMappingPar not found.";
-    }
     //--- Parameter Container ---
     fNumDets = fMap_Par->GetNumDets(); // Number of ams detectors
-    LOG(info) << "R3BAmsMapped2StripCalPar::NumDet " << fNumDets;
+    R3BLOG(info, "Nb of detectors: " << fNumDets);
     fMap_Par->printParams();
 }
 
 // -----   Public method Init   --------------------------------------------
 InitStatus R3BAmsMapped2StripCalPar::Init()
 {
+    R3BLOG(info, "");
 
-    LOG(info) << "R3BAmsMapped2StripCalPar: Init";
-
-    FairRootManager* rootManager = FairRootManager::Instance();
+    auto* rootManager = FairRootManager::Instance();
     if (!rootManager)
     {
+        R3BLOG(error, "FairRootManager not found");
         return kFATAL;
     }
 
     fAmsMappedDataCA = dynamic_cast<TClonesArray*>(rootManager->GetObject("AmsMappedData"));
     if (!fAmsMappedDataCA)
     {
+        R3BLOG(error, "AmsMappedData not found");
         return kFATAL;
     }
 
-    FairRuntimeDb* rtdb = FairRuntimeDb::instance();
+    auto* rtdb = FairRuntimeDb::instance();
     if (!rtdb)
     {
+        R3BLOG(error, "FairRuntimeDb not found");
         return kFATAL;
     }
 
     fStrip_Par = dynamic_cast<R3BAmsStripCalPar*>(rtdb->getContainer("amsStripCalPar"));
     if (!fStrip_Par)
     {
-        LOG(error) << "R3BAmsMapped2StripCalPar::Init() Couldn't get handle on amsStripCalPar container";
+        R3BLOG(error, "Couldn't get handle on amsStripCalPar container");
+        return kFATAL;
+    }
+
+    if (!fMap_Par)
+    {
+        R3BLOG(error, "amsMappingPar container not found");
         return kFATAL;
     }
 
     // Set container with mapping parameters
     SetParameter();
 
-    char name[100];
-
-    fh_Map_energy_strip = new TH1F*[fNumStrips * fNumDets];
     for (Int_t i = 0; i < fNumStrips * fNumDets; i++)
     {
-        sprintf(name, "fh_Map_energy_strip_%i", i + 1);
-        fh_Map_energy_strip[i] = new TH1F(name, name, fMapHistos_bins, fMapHistos_left, fMapHistos_right);
+        const auto name = TString::Format("fh_Map_energy_strip_%i", i + 1);
+        fh_Map_energy_strip.push_back(
+            R3B::root_owned<TH1F>(name, name, fMapHistos_bins, fMapHistos_left, fMapHistos_right));
     }
 
     return kSUCCESS;
@@ -183,187 +142,162 @@ InitStatus R3BAmsMapped2StripCalPar::ReInit()
 }
 
 // -----   Public method Exec   --------------------------------------------
-void R3BAmsMapped2StripCalPar::Exec(Option_t* opt)
+void R3BAmsMapped2StripCalPar::Exec(Option_t* /*option*/)
 {
-
-    Int_t nHits = fAmsMappedDataCA->GetEntriesFast();
-    if (!nHits)
-        return;
-
-    R3BAmsMappedData* MapHit;
-    Int_t detId, stripId;
-
-    for (Int_t i = 0; i < nHits; i++)
+    for (Int_t i = 0; i < fAmsMappedDataCA->GetEntriesFast(); i++)
     {
-        MapHit = dynamic_cast<R3BAmsMappedData*>(fAmsMappedDataCA->At(i));
-        detId = MapHit->GetDetectorId();
-        stripId = MapHit->GetStripId();
+        const auto* hit = dynamic_cast<const R3BAmsMappedData*>(fAmsMappedDataCA->At(i));
+        if (!hit)
+        {
+            continue;
+        }
 
-        // Fill Histos
-        fh_Map_energy_strip[stripId + fNumStrips * detId]->Fill(MapHit->GetEnergy());
+        const auto det = hit->GetDetectorId();
+        const auto strip = hit->GetStripId();
+        if (!R3B::Ams::IsInRange(det, fNumDets) || !R3B::Ams::IsInRange(strip, fNumStrips))
+        {
+            R3BLOG(warn, "Strip " << strip << " of the detector " << det << " is not in the parameters");
+            continue;
+        }
+        fh_Map_energy_strip[strip + fNumStrips * det]->Fill(hit->GetEnergy());
     }
 }
-
-// ---- Public method Reset   --------------------------------------------------
-void R3BAmsMapped2StripCalPar::Reset() {}
-
-void R3BAmsMapped2StripCalPar::FinishEvent() {}
 
 // ---- Public method Finish   --------------------------------------------------
 void R3BAmsMapped2StripCalPar::FinishTask()
 {
-
     SearchPedestals();
     if (fPrint)
+    {
         PrintParamsDaq();
-    // fStrip_Par->printParams();
+    }
 }
 
 //------------------
 void R3BAmsMapped2StripCalPar::PrintParamsDaq()
 {
+    R3BLOG(info, "Printing parameters for DAQ");
 
-    LOG(info) << "R3BAmsMapped2StripCalPar: Printing parameters for DAQ";
+    constexpr Double_t cn_limit = 15.;
+    constexpr Double_t threshold1 = 4.0;
+    constexpr Double_t threshold2 = 2.;
+    constexpr Int_t StripsPerLine = 16;
 
-    FILE* fOut1 = fopen("sidped.txt", "wt");
-    FILE* fOut2 = fopen("sidsig_r.txt", "wt");
-    FILE* fOut3 = fopen("sidsig.txt", "wt");
-
-    Double_t cn_limit = 15.;
-    Float_t threshold1 = 4.0;
-    Float_t threshold2 = 2.;
-
-    Int_t detID[fNumDets];
-
-    for (Int_t d = 0; d < fNumDets; d++)
+    // The values are written in hexadecimal and in units of 1/8 channels
+    const auto writeFile = [&](const char* name, auto getValue)
     {
-        // sam+gtb+siderem+20000
-        detID[d] =
-            fMap_Par->GetSam(d + 1) * 1000 + fMap_Par->GetGtb(d + 1) * 100 + fMap_Par->GetSiderem(d + 1) * 10 + 2;
-
-        fprintf(fOut1, "%i\n", detID[d] * 10000);
-        fprintf(fOut2, "%i\n", detID[d] * 10000);
-        fprintf(fOut3, "%i\n", detID[d] * 10000);
-        for (Int_t i = 1; i <= fNumStrips; i++)
+        std::ofstream file(name);
+        R3BLOG_IF(error, !file, "Could not open the file " << name);
+        for (Int_t d = 0; d < fNumDets; d++)
         {
-            fprintf(fOut1, "%4x ", int(8. * parameters[d * fNumStrips + i - 1][0]));
-            fprintf(fOut2, "%4x ", int(8. * TMath::Min(threshold1 * parameters[d * fNumStrips + i - 1][1], cn_limit)));
-            fprintf(fOut3, "%4x ", int(8. * threshold2 * parameters[d * fNumStrips + i - 1][1]));
-            // std::cout << "\t " << int(parameters[d*fNumStrips +i-1][0]);
-            if (i && !(i % 16))
+            // sam+gtb+siderem+20000
+            const auto detID =
+                fMap_Par->GetSam(d + 1) * 1000 + fMap_Par->GetGtb(d + 1) * 100 + fMap_Par->GetSiderem(d + 1) * 10 + 2;
+            file << detID * 10000 << "\n";
+            for (Int_t i = 0; i < fNumStrips; i++)
             {
-                fprintf(fOut1, "\n");
-                fprintf(fOut2, "\n");
-                fprintf(fOut3, "\n");
-                // std::cout << std::endl;
+                const auto value = static_cast<Int_t>(8. * getValue(fPedestals[d * fNumStrips + i]));
+                file << TString::Format("%4x ", static_cast<UInt_t>(value));
+                if ((i + 1) % StripsPerLine == 0)
+                {
+                    file << "\n";
+                }
             }
         }
-    }
-    fclose(fOut1);
-    fclose(fOut2);
-    fclose(fOut3);
+    };
+
+    writeFile("sidped.txt", [](const Pedestal& pedestal) { return pedestal.mean; });
+    writeFile("sidsig_r.txt",
+              [&](const Pedestal& pedestal) { return std::min(threshold1 * pedestal.sigma, cn_limit); });
+    writeFile("sidsig.txt", [&](const Pedestal& pedestal) { return threshold2 * pedestal.sigma; });
 }
 
 //------------------
 void R3BAmsMapped2StripCalPar::SearchPedestals()
 {
-
-    LOG(info) << "R3BAmsMapped2StripCalPar: Search pedestals";
-
-    Int_t numPars = 3; // by default number of parameters=3
+    R3BLOG(info, "Search pedestals");
 
     fStrip_Par->SetNumDets(fNumDets);
     fStrip_Par->SetNumStrips(fNumStrips);
     fStrip_Par->SetNumStripsS(fNumStripsS);
     fStrip_Par->SetNumStripsK(fNumStripsK);
-    fStrip_Par->GetStripCalParams()->Set(numPars * fNumStrips * fNumDets);
+    fStrip_Par->SetNumParametersFit(NbParams);
+    fStrip_Par->GetStripCalParams()->Set(NbParams * fNumStrips * fNumDets);
+    fPedestals.assign(fNumDets * fNumStrips, {});
 
-    TCanvas* cPar = new TCanvas("AMS", "", 0, 0, 800, 1000);
-    ;
-    char Name[255];
-    cPar->Divide(2, fNumDets / 2);
-
-    Int_t nbstrip = 0;
-    for (Int_t d = 0; d < fNumDets * fNumStrips; d++)
-        for (Int_t i = 0; i < 2; i++)
-            parameters[d][i] = 0.;
+    auto* canvas = new TCanvas("AMS", "", 0, 0, 800, 1000); // NOLINT, owned by ROOT
+    canvas->Divide(2, (fNumDets + 1) / 2);
 
     for (Int_t d = 0; d < fNumDets; d++)
     {
-        Double_t x[fNumStrips], y[fNumStrips];
-        sprintf(Name, "AMS_%d", d);
-
+        std::vector<Double_t> strips(fNumStrips, 0.);
+        std::vector<Double_t> sigmas(fNumStrips, 0.);
         for (Int_t i = 0; i < fNumStrips; i++)
         {
-            x[i] = 0.;
-            y[i] = 0.;
-            nbstrip = numPars * i + d * numPars * fNumStrips;
+            const auto index = d * fNumStrips + i;
+            auto* hist = fh_Map_energy_strip[index];
 
-            if (fh_Map_energy_strip[i + d * fNumStrips]->GetEntries() > fMinStadistics)
+            // By default, dead strip
+            Double_t mean = -1.;
+            Double_t sigma = 0.;
+            if (hist->GetEntries() > fMinStadistics)
             {
                 // Bins with a number of counts less than 30% of the maximum are set to zero
-                for (Int_t k2 = 0; k2 < fMapHistos_bins; k2++)
+                const auto minCounts = 0.3 * hist->GetMaximum();
+                for (Int_t bin = 1; bin <= fMapHistos_bins; bin++)
                 {
-                    if (fh_Map_energy_strip[i + d * fNumStrips]->GetBinContent(k2 + 1) <
-                        0.3 * fh_Map_energy_strip[i + d * fNumStrips]->GetMaximum())
-                        fh_Map_energy_strip[i + d * fNumStrips]->SetBinContent(k2 + 1, 0);
+                    if (hist->GetBinContent(bin) < minCounts)
+                    {
+                        hist->SetBinContent(bin, 0);
+                    }
                 }
 
-                TF1* f1 = new TF1("f1", "gaus", fMapHistos_left, fMapHistos_right);
-                f1->SetParameter(1, 400.);
-                f1->SetParameter(2, 2.);
-
-                fh_Map_energy_strip[i + d * fNumStrips]->Fit("f1", "RQ0");
-
-                y[i] = f1->GetParameter(2);
-                x[i] = i;
+                TF1 fit("f1", "gaus", fMapHistos_left, fMapHistos_right);
+                hist->Fit(&fit, "RQ0");
 
                 // Parameters for DAQ
-                parameters[d * fNumStrips + i][0] = f1->GetParameter(1);
-                parameters[d * fNumStrips + i][1] = f1->GetParameter(2);
+                fPedestals[index] = { fit.GetParameter(1), fit.GetParameter(2) };
+                strips[i] = i;
+                sigmas[i] = fit.GetParameter(2);
 
-                // Fill container:
-                fStrip_Par->SetStripCalParams(f1->GetParameter(0), nbstrip);
-                if (f1->GetParameter(2) < fMaxSigma && f1->GetParameter(2) > 0.1)
+                fStrip_Par->SetStripCalParams(fit.GetParameter(0), index * NbParams);
+                if (fit.GetParameter(2) < fMaxSigma && fit.GetParameter(2) > 0.1)
                 {
-                    fStrip_Par->SetStripCalParams(f1->GetParameter(1), nbstrip + 1);
-                    fStrip_Par->SetStripCalParams(f1->GetParameter(2), nbstrip + 2);
-                }
-                else
-                {
-                    fStrip_Par->SetStripCalParams(-1, nbstrip + 1); // dead strip
-                    fStrip_Par->SetStripCalParams(0, nbstrip + 2);
-                    // LOG(warn)<<"Dead strip, detector: " << d+1 << ", strip: "<< i+1 <<", "<< f1->GetParameter(2);
+                    mean = fit.GetParameter(1);
+                    sigma = fit.GetParameter(2);
                 }
             }
             else
             {
-                fStrip_Par->SetStripCalParams(-1, nbstrip + 1); // dead strip
-                fStrip_Par->SetStripCalParams(0, nbstrip + 2);
-                LOG(warn) << "Histogram NO Fitted, detector: " << d + 1 << ", strip: " << i + 1;
+                R3BLOG(warn, "Histogram not fitted, detector: " << d + 1 << ", strip: " << i + 1);
             }
+            fStrip_Par->SetStripCalParams(mean, index * NbParams + 1);
+            fStrip_Par->SetStripCalParams(sigma, index * NbParams + 2);
         }
+
         // Draw sigma for pedestals
-        TGraph* gPar = new TGraph(fNumStrips, x, y);
-        gPar->SetTitle(Name);
-        gPar->SetMarkerStyle(20);
-        gPar->SetMarkerColor(4);
-        cPar->cd(d + 1);
-        TH1F* fhamspar = new TH1F(Name, Name, 1044, -10, 1034);
-        fhamspar->SetMinimum(0);
-        fhamspar->SetMaximum(20);
-        fhamspar->GetXaxis()->SetTitle("Strip number");
-        fhamspar->GetXaxis()->SetTitleOffset(1.4);
-        fhamspar->GetYaxis()->SetTitle("Sigma [ADC units]");
-        fhamspar->GetYaxis()->SetTitleOffset(1.4);
-        fhamspar->GetXaxis()->CenterTitle(true);
-        fhamspar->GetYaxis()->CenterTitle(true);
-        gPar->SetHistogram(fhamspar);
-        gPar->Draw("ap");
+        const auto name = TString::Format("AMS_%d", d);
+        auto* graph = new TGraph(fNumStrips, strips.data(), sigmas.data()); // NOLINT, owned by the canvas
+        graph->SetTitle(name);
+        graph->SetMarkerStyle(20);
+        graph->SetMarkerColor(4);
+
+        auto* frame = R3B::root_owned<TH1F>(name, name, 1044, -10, 1034);
+        frame->SetMinimum(0);
+        frame->SetMaximum(20);
+        frame->GetXaxis()->SetTitle("Strip number");
+        frame->GetYaxis()->SetTitle("Sigma [ADC units]");
+        for (auto* axis : { frame->GetXaxis(), frame->GetYaxis() })
+        {
+            axis->SetTitleOffset(1.4);
+            axis->CenterTitle(true);
+        }
+        graph->SetHistogram(frame);
+        canvas->cd(d + 1);
+        graph->Draw("ap");
     }
-    cPar->Write();
+    canvas->Write();
     fStrip_Par->setChanged();
-    return;
 }
 
 ClassImp(R3BAmsMapped2StripCalPar)

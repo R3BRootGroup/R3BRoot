@@ -13,7 +13,6 @@
 
 set(SRCS
     sim/R3BTra.cxx
-    sim/R3BTraHitFinder.cxx
     pars/R3BGeoTra.cxx
     pars/R3BGeoTraPar.cxx
     pars/R3BAmsMappingPar.cxx
@@ -45,7 +44,6 @@ set(SRCS
 
 set(HEADERS
     sim/R3BTra.h
-    sim/R3BTraHitFinder.h
     pars/R3BGeoTra.h
     pars/R3BGeoTraPar.h
     pars/R3BAmsMappingPar.h
@@ -91,6 +89,8 @@ add_library_with_dictionary(
     online
     pars
     sim
+    PRIVATE_INCLUDEDIRS
+    common
     DEPENDENCIES
     ROOT::Spectrum
     R3BTracking R3BTCal R3BNeulandShared)

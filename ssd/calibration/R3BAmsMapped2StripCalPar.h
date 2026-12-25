@@ -16,20 +16,23 @@
 // -----             Created 29/05/18  by J.L. Rodriguez-Sanchez       -----
 // -------------------------------------------------------------------------
 
-#ifndef R3BAmsMapped2StripCalPar_H
-#define R3BAmsMapped2StripCalPar_H
+#pragma once
 
-#include "FairTask.h"
-#include "TH1F.h"
+#include <FairTask.h>
 
-class TClonesArray;
+#include <Rtypes.h>
+#include <TString.h>
+
+#include <vector>
+
 class R3BAmsMappingPar;
 class R3BAmsStripCalPar;
-class R3BEventHeader;
+class TClonesArray;
+class TH1F;
 
+// Search of the pedestal of each strip
 class R3BAmsMapped2StripCalPar : public FairTask
 {
-
   public:
     /** Default constructor **/
     R3BAmsMapped2StripCalPar();
@@ -38,25 +41,25 @@ class R3BAmsMapped2StripCalPar : public FairTask
     R3BAmsMapped2StripCalPar(const TString& name, Int_t iVerbose = 1);
 
     /** Destructor **/
-    virtual ~R3BAmsMapped2StripCalPar();
+    ~R3BAmsMapped2StripCalPar() override = default;
 
     /** Virtual method Init **/
-    virtual InitStatus Init();
+    InitStatus Init() override;
 
     /** Virtual method Exec **/
-    virtual void Exec(Option_t* opt);
+    void Exec(Option_t* /*option*/) override;
 
     /** Virtual method FinishEvent **/
-    virtual void FinishEvent();
+    void FinishEvent() override {}
 
     /** Virtual method FinishTask **/
-    virtual void FinishTask();
+    void FinishTask() override;
 
     /** Virtual method Reset **/
-    virtual void Reset();
+    virtual void Reset() {}
 
     /** Virtual method ReInit **/
-    virtual InitStatus ReInit();
+    InitStatus ReInit() override;
 
     /** Virtual method Search pedestals **/
     virtual void SearchPedestals();
@@ -65,22 +68,22 @@ class R3BAmsMapped2StripCalPar : public FairTask
     virtual void PrintParamsDaq();
 
     /** Virtual method SetParContainers **/
-    virtual void SetParContainers();
+    void SetParContainers() override;
 
     void SetPrintParamsDaq(Bool_t print) { fPrint = print; }
 
     /** Accessor functions **/
-    const Int_t GetNumDetectors() { return fNumDets; }
-    const Int_t GetNumStrips() { return fNumStrips; }
-    const Int_t GetNumStripsS() { return fNumStripsS; }
-    const Int_t GetNumStripsK() { return fNumStripsK; }
-    const Int_t GetCalRange_left() { return fMapHistos_left; }
-    const Int_t GetCalRange_right() { return fMapHistos_right; }
-    const Int_t GetCalRange_bins() { return fMapHistos_bins; }
-    const Double_t GetSigma() { return fSigma; }
-    const Double_t GetMean() { return fMean; }
-    const Int_t GetMinStadistics() { return fMinStadistics; }
-    const Int_t GetMaxSigma() { return fMaxSigma; }
+    [[nodiscard]] Int_t GetNumDetectors() const { return fNumDets; }
+    [[nodiscard]] Int_t GetNumStrips() const { return fNumStrips; }
+    [[nodiscard]] Int_t GetNumStripsS() const { return fNumStripsS; }
+    [[nodiscard]] Int_t GetNumStripsK() const { return fNumStripsK; }
+    [[nodiscard]] Int_t GetCalRange_left() const { return fMapHistos_left; }
+    [[nodiscard]] Int_t GetCalRange_right() const { return fMapHistos_right; }
+    [[nodiscard]] Int_t GetCalRange_bins() const { return fMapHistos_bins; }
+    [[nodiscard]] Double_t GetSigma() const { return fSigma; }
+    [[nodiscard]] Double_t GetMean() const { return fMean; }
+    [[nodiscard]] Int_t GetMinStadistics() const { return fMinStadistics; }
+    [[nodiscard]] Double_t GetMaxSigma() const { return fMaxSigma; }
 
     void SetNumDetectors(Int_t numberDet) { fNumDets = numberDet; }
     void SetNumStrips(Int_t numberStrip) { fNumStrips = numberStrip; }
@@ -96,31 +99,36 @@ class R3BAmsMapped2StripCalPar : public FairTask
 
   protected:
     void SetParameter();
-    // Number of histograms, limits and bining
-    Int_t fNumDets;
-    Int_t fNumStrips;
-    Int_t fNumStripsS;
-    Int_t fNumStripsK;
-    Int_t fMapHistos_left;
-    Int_t fMapHistos_right;
-    Int_t fMapHistos_bins;
-    Int_t fMaxSigma; // Maximum sigma to mark dead strips, pedestal -1
-    Double_t parameters[8 * 1024][2];
 
-    // Minimum stadistics and parameters
-    Int_t fMinStadistics;
-    Double_t fSigma;
-    Double_t fMean;
-    Bool_t fPrint;
+    struct Pedestal
+    {
+        Double_t mean = 0.;
+        Double_t sigma = 0.;
+    };
 
-    R3BAmsMappingPar* fMap_Par;     /**< Parameter container with mapping. >*/
-    R3BAmsStripCalPar* fStrip_Par;  /**< Parameter container. >*/
-    TClonesArray* fAmsMappedDataCA; /**< Array with AMS Mapped input data. >*/
+    // Number of histograms, limits and binning
+    Int_t fNumDets = 6;
+    Int_t fNumStrips = 1024;
+    Int_t fNumStripsS = 640;
+    Int_t fNumStripsK = 384;
+    Int_t fMapHistos_left = 0;
+    Int_t fMapHistos_right = 4000;
+    Int_t fMapHistos_bins = 4000;
+    Double_t fMaxSigma = 5.; // Maximum sigma to mark dead strips, pedestal -1
 
-    TH1F** fh_Map_energy_strip;
+    // Minimum statistics and parameters
+    Int_t fMinStadistics = 1000;
+    Double_t fSigma = 0.;
+    Double_t fMean = 0.;
+    Bool_t fPrint = kFALSE;
+
+    R3BAmsMappingPar* fMap_Par = nullptr;     //! Parameter container with mapping
+    R3BAmsStripCalPar* fStrip_Par = nullptr;  //! Parameter container
+    TClonesArray* fAmsMappedDataCA = nullptr; //! Array with AMS Mapped input data
+
+    std::vector<TH1F*> fh_Map_energy_strip; //! One per strip, owned by ROOT
+    std::vector<Pedestal> fPedestals;       //! One per strip, zero for the strips that are not fitted
 
   public:
-    ClassDef(R3BAmsMapped2StripCalPar, 1);
+    ClassDefOverride(R3BAmsMapped2StripCalPar, 2);
 };
-
-#endif

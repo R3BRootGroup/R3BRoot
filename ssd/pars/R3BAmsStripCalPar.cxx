@@ -17,34 +17,20 @@
 // ------------------------------------------------------------------
 
 #include "R3BAmsStripCalPar.h"
+#include "R3BLogger.h"
 
-#include "FairLogger.h"
-#include "FairParamList.h"
-
-#include "TArrayF.h"
-#include "TMath.h"
-#include "TString.h"
-
-#include <iostream>
+#include <FairLogger.h>
+#include <FairParamList.h>
 
 // ---- Standard Constructor ---------------------------------------------------
 R3BAmsStripCalPar::R3BAmsStripCalPar(const char* name, const char* title, const char* context)
     : FairParGenericSet(name, title, context)
 {
-    fStripCalParams = new TArrayF(3072); // 1024strips*3CalibrationParameters
-    fNumDets = 1;
-    fNumStrips = 1024;
-    fNumStripsS = 640;
-    fNumStripsK = 384;
-    fNumParamsFit = 3; // gaus
+    fStripCalParams = new TArrayF(fNumDets * fNumStrips * fNumParamsFit); // 1024 strips * 3 calibration parameters
 }
 
 // ----  Destructor ------------------------------------------------------------
-R3BAmsStripCalPar::~R3BAmsStripCalPar()
-{
-    clear();
-    delete fStripCalParams;
-}
+R3BAmsStripCalPar::~R3BAmsStripCalPar() { delete fStripCalParams; }
 
 // ----  Method clear ----------------------------------------------------------
 void R3BAmsStripCalPar::clear()
@@ -56,15 +42,15 @@ void R3BAmsStripCalPar::clear()
 // ----  Method putParams ------------------------------------------------------
 void R3BAmsStripCalPar::putParams(FairParamList* list)
 {
-    LOG(info) << "R3BAmsStripCalPar::putParams() called";
+    R3BLOG(info, "called");
     if (!list)
     {
+        R3BLOG(error, "Could not find FairParamList");
         return;
     }
 
-    Int_t array_size = fNumDets * fNumStrips * fNumParamsFit;
-    LOG(info) << "Array Size: " << array_size;
-
+    const auto array_size = fNumDets * fNumStrips * fNumParamsFit;
+    R3BLOG(info, "Array Size: " << array_size);
     fStripCalParams->Set(array_size);
 
     list->add("amsStripCalPar", *fStripCalParams);
@@ -78,48 +64,31 @@ void R3BAmsStripCalPar::putParams(FairParamList* list)
 // ----  Method getParams ------------------------------------------------------
 Bool_t R3BAmsStripCalPar::getParams(FairParamList* list)
 {
-    LOG(info) << "R3BAmsStripCalPar::getParams() called";
+    R3BLOG(info, "called");
     if (!list)
     {
+        R3BLOG(error, "Could not find FairParamList");
         return kFALSE;
     }
 
-    if (!list->fill("amsDetNumberPar", &fNumDets))
+    const auto fill = [list](const char* name, auto* value)
+    {
+        const bool found = list->fill(name, value);
+        R3BLOG_IF(error, !found, "Could not initialize " << name);
+        return found;
+    };
+
+    if (!fill("amsDetNumberPar", &fNumDets) || !fill("amsStripNumberPar", &fNumStrips) ||
+        !fill("amsStripSNumberPar", &fNumStripsS) || !fill("amsStripKNumberPar", &fNumStripsK) ||
+        !fill("amsStripParamsFitPar", &fNumParamsFit))
     {
         return kFALSE;
     }
 
-    if (!list->fill("amsStripNumberPar", &fNumStrips))
-    {
-        return kFALSE;
-    }
-
-    if (!list->fill("amsStripSNumberPar", &fNumStripsS))
-    {
-        return kFALSE;
-    }
-
-    if (!list->fill("amsStripKNumberPar", &fNumStripsK))
-    {
-        return kFALSE;
-    }
-
-    if (!list->fill("amsStripParamsFitPar", &fNumParamsFit))
-    {
-        return kFALSE;
-    }
-
-    Int_t array_size = fNumDets * fNumStrips * fNumParamsFit;
-    LOG(info) << "Array Size: " << array_size;
+    const auto array_size = fNumDets * fNumStrips * fNumParamsFit;
+    R3BLOG(info, "Array Size: " << array_size);
     fStripCalParams->Set(array_size);
-
-    if (!(list->fill("amsStripCalPar", fStripCalParams)))
-    {
-        LOG(info) << "---Could not initialize amsStripCalPar";
-        return kFALSE;
-    }
-
-    return kTRUE;
+    return fill("amsStripCalPar", fStripCalParams);
 }
 
 // ----  Method print ----------------------------------------------------------
@@ -128,9 +97,7 @@ void R3BAmsStripCalPar::print() { printParams(); }
 // ----  Method printParams ----------------------------------------------------
 void R3BAmsStripCalPar::printParams()
 {
-    LOG(info) << "R3BAmsStripCalPar: ams strip Parameters: ";
-    Int_t array_size = fNumDets * fNumStrips * fNumParamsFit;
-
+    R3BLOG(info, "ams strip Parameters: ");
     for (Int_t d = 0; d < fNumDets; d++)
     {
         LOG(info) << "AMS detector number: " << d;
