@@ -53,10 +53,27 @@ class R3BCalifaDigitizer : public FairTask
 
     /** Public method SetExpEnergyRes
      **
-     ** Sets the experimental energy resolution of the CsI crystals
+     ** Sets the experimental energy resolution of the CsI crystals (FWHM in %),
+     ** at 1 MeV for the gamma range and at 100 MeV for the proton range.
+     ** Both scale according to 1/sqrt(E)
      **/
     void SetExpGammaEnergyRes(double crysRes);
     void SetExpProtonEnergyRes(double crysRes);
+
+    /** Public method SetExpToTEnergyRes
+     **
+     ** Sets the experimental resolution (FWHM in %) of the energy given by the ToT,
+     ** which is used for the saturated signals
+     **/
+    void SetExpToTEnergyRes(double totRes);
+
+    /** Public method SelectGeometryVersion
+     **
+     ** Only needed if the digitization is not done together with the simulation,
+     ** otherwise the version selected in R3BCalifa is used
+     *@param version  Geometry version: 2019, 2020, 2021, 2022, 2024 or 2025
+     **/
+    void SelectGeometryVersion(int version) { fGeometryVersion = version; }
 
     /** Public method SetFullProtonRange
      **
@@ -102,16 +119,18 @@ class R3BCalifaDigitizer : public FairTask
     //  Array to store output data
     TClonesArray* fCalifaCryCalDataCA = nullptr;
 
-    double fNonUniformity = 1.;      // Experimental non-uniformity parameter
+    double fNonUniformity = 0.;      // Non-uniformity (%), already included in the experimental resolutions
     double fResolution = 0.;         // Experimental resolution
     double fGammaResolution = 5.5;   // Experimental resolution @ 1 MeV
-    double fProtonResolution = 1.;   // Experimental resolution for protons
+    double fProtonResolution = 1.;   // Experimental resolution for protons @ 100 MeV
+    double fToTResolution = 12.;     // Experimental resolution for the energy from the ToT
     double fComponentRes = 0.;       // Experimental resolution for Nf and Ns
     double fThreshold = 0.;          // Minimum energy requested to create a Cal
     double fGammaSaturation = 31.;   // MeV
     double fProtonSaturation = 322.; // MeV
     bool fRealConfig = false;        // Real Configuration in CALIFA
     bool fFullProtonRange = false;   // Full proton range configuration
+    int fGeometryVersion = 0;        // Geometry version, 0 to use the one already loaded or 2024
     int fNumberOfParams = 0;
     int fNumCrystals = 2544; // Real number of crystals, since Feb. 2024
 
@@ -134,6 +153,20 @@ class R3BCalifaDigitizer : public FairTask
      **/
     double ExpResSmearing(double inputEnergy);
 
+    /** Private method ReadingSmearing
+     **
+     ** Smears the energy, Nf and Ns of one reading (gamma or proton range)
+     ** according to the energy resolution of that range
+     **/
+    void ReadingSmearing(double resolution, double& energy, double& Nf, double& Ns);
+
+    /** Private method ToTSmearing
+     **
+     ** Smears the energy given by the ToT. The energy is an exponential of the ToT,
+     ** so the relative resolution does not depend on the energy
+     **/
+    double ToTSmearing(double inputEnergy);
+
     /** Private method CompSmearing
      **
      ** Smears the CsI(Tl) components Ns and Nf
@@ -151,5 +184,5 @@ class R3BCalifaDigitizer : public FairTask
                                            double tot_energy = 0.);
 
   public:
-    ClassDefOverride(R3BCalifaDigitizer, 2);
+    ClassDefOverride(R3BCalifaDigitizer, 3);
 };

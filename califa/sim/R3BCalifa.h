@@ -101,7 +101,8 @@ class R3BCalifa : public R3BDetector
 
     /** Select the version of the CALIFA geometry
      **
-     *@param version Geometry version (final BARREL+iPhos: 2020)
+     ** It must correspond to the ROOT geometry file given in the constructor
+     *@param version Geometry version: 2019, 2020, 2021, 2022, 2024 or 2025 (default: 2024)
      **/
     void SelectGeometryVersion(Int_t version);
 
@@ -123,8 +124,8 @@ class R3BCalifa : public R3BDetector
 
     TClonesArray* fCalifaCollection; //!  The point collection
 
-    // Selecting the geometry of the CALIFA calorimeter (final BARREL+iPhos: 2021)
-    int fGeometryVersion = 2021;
+    // Selecting the geometry of the CALIFA calorimeter (BARREL + iPhos + CEPA: 2024)
+    int fGeometryVersion = 2024;
 
     /** Private method AddPoint
      **

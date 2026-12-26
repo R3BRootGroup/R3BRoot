@@ -29,6 +29,9 @@
 #include <iostream>
 #include <stdlib.h>
 
+// Energy at which the resolution of the proton range is given, ExpResSmearing needs it at 1 MeV
+constexpr double protonRefEnergy = 100.; // MeV
+
 auto MakeCompFun = [](std::array<double, 6> par)
 {
     return [par](double val)
@@ -117,6 +120,11 @@ InitStatus R3BCalifaDigitizer::Init()
     rootman->Register("CalifaCrystalCalData", "CALIFA Crystal Cal", fCalifaCryCalDataCA, true);
     // output_data.init();
 
+    if (fGeometryVersion > 0)
+    {
+        R3BCalifaGeometry::Instance()->Init(fGeometryVersion);
+    }
+
     SetParameter();
     return kSUCCESS;
 }
@@ -159,9 +167,9 @@ void R3BCalifaDigitizer::Exec(Option_t*)
         {
             auto dE_dx_ns = CompSmearing(dE_dx);
             auto dE_dx_nf = CompSmearing(dE_dx);
-            auto eneres = ExpResSmearing(energy);
-            Nf = tf_dNf_dE(dE_dx_nf) * eneres;
-            Ns = tf_dNs_dE(dE_dx_ns) * eneres;
+            // The energy resolution is included later, since it is different for each crystal and range
+            Nf = tf_dNf_dE(dE_dx_nf) * energy;
+            Ns = tf_dNs_dE(dE_dx_ns) * energy;
         }
         else
         {
@@ -268,13 +276,16 @@ void R3BCalifaDigitizer::FillRealConfig(int nCrystalCals)
         if (inUse && parThres < tempE * 1000. && randValue < ToTeff)
         { // Thresholds are in KeV!!
 
-            (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetEnergy(ExpResSmearing(tempE));
+            auto* cal = dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i));
+            tempNf = cal->GetNf();
+            tempNs = cal->GetNs();
+            ReadingSmearing(fResolution, tempE, tempNf, tempNs);
+
+            cal->SetEnergy(tempE);
             if (fComponentRes > 0)
             {
-                tempNf = (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->GetNf();
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetNf(CompSmearing(tempNf));
-                tempNs = (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->GetNs();
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetNs(CompSmearing(tempNs));
+                cal->SetNf(CompSmearing(tempNf));
+                cal->SetNs(CompSmearing(tempNs));
             }
         }
         else
@@ -322,59 +333,32 @@ void R3BCalifaDigitizer::FillIdealConfig(int nCrystalCals)
         if (tempCryID <= fNumCrystals)
         {
             // Gamma branch
-            if (fGammaResolution > 0)
-            {
-                fResolution = fGammaResolution;
-                realE = ExpResSmearing(tempE);
-            }
+            ReadingSmearing(fGammaResolution, realE, realNf, realNs);
 
-            if (tempE >= fGammaSaturation && fGammaSaturation > 0 && fGammaResolution > 0)
-            {
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))
-                    ->SetEnergy(ExpResSmearing(fGammaSaturation));
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))
-                    ->SetNf(ExpResSmearing(fGammaSaturation));
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))
-                    ->SetNs(ExpResSmearing(fGammaSaturation));
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetToTEnergy(realE);
-            }
-            else if (tempE >= fGammaSaturation && fGammaSaturation > 0 && fGammaResolution == 0)
-            {
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetEnergy(fGammaSaturation);
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetNf(fGammaSaturation);
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetNs(fGammaSaturation);
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetToTEnergy(realE);
-            }
-            else if (fGammaResolution > 0)
-            {
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetEnergy(realE);
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetNf(realNf);
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetNs(realNs);
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetToTEnergy(realE);
-            }
-            else if (fGammaResolution == 0)
-            {
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetEnergy(realE);
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetNf(realNf);
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetNs(realNs);
-                (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetToTEnergy(realE);
-            }
+            // As in the experimental data: the saturated signals are NaN and the energy is given by the ToT
+            const bool isGammaSaturated = tempE >= fGammaSaturation && fGammaSaturation > 0;
+            auto* cal = dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i));
+            cal->SetEnergy(isGammaSaturated ? NAN : realE);
+            cal->SetNf(isGammaSaturated ? NAN : realNf);
+            cal->SetNs(isGammaSaturated ? NAN : realNs);
+            cal->SetToTEnergy(isGammaSaturated ? ToTSmearing(tempE) : realE);
 
             // Proton branch
             if (tempCryID > barrelCrystals)
             {
-                if (fProtonResolution > 0)
-                {
-                    fResolution = fProtonResolution;
-                    realE = ExpResSmearing(tempE);
-                }
+                realE = tempE;
+                realNf = tempNf;
+                realNs = tempNs;
+                ReadingSmearing(fProtonResolution * sqrt(protonRefEnergy), realE, realNf, realNs);
                 auto time = (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->GetTime();
 
+                const bool isSaturated = realE >= fProtonSaturation && fProtonSaturation > 0;
                 AddCrystalCal(tempCryID + fNumCrystals,
-                              ((realE >= fProtonSaturation && fProtonSaturation > 0) ? fProtonSaturation : realE),
-                              realNf,
-                              realNs,
-                              time);
+                              isSaturated ? NAN : realE,
+                              isSaturated ? NAN : realNf,
+                              isSaturated ? NAN : realNs,
+                              time,
+                              isSaturated ? ToTSmearing(tempE) : realE);
             }
         }
         else
@@ -420,57 +404,30 @@ void R3BCalifaDigitizer::FillIdealConfigWithProtonRange(int nCrystalCals)
             // Gamma branch
             if (tempCryID > barrelCrystals)
             {
-                if (fGammaResolution > 0)
-                {
-                    fResolution = fGammaResolution;
-                    realE = ExpResSmearing(tempE);
-                }
+                ReadingSmearing(fGammaResolution, realE, realNf, realNs);
 
-                if (tempE >= fGammaSaturation && fGammaSaturation > 0 && fGammaResolution > 0)
-                {
-                    (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))
-                        ->SetEnergy(ExpResSmearing(fGammaSaturation));
-                    (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))
-                        ->SetNf(ExpResSmearing(fGammaSaturation));
-                    (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))
-                        ->SetNs(ExpResSmearing(fGammaSaturation));
-                    (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetToTEnergy(realE);
-                }
-                else if (tempE >= fGammaSaturation && fGammaSaturation > 0 && fGammaResolution == 0)
-                {
-                    (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetEnergy(fGammaSaturation);
-                    (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetNf(fGammaSaturation);
-                    (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetNs(fGammaSaturation);
-                    (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetToTEnergy(realE);
-                }
-                else if (fGammaResolution > 0)
-                {
-                    (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetEnergy(realE);
-                    (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetNf(realNf);
-                    (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetNs(realNs);
-                    (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetToTEnergy(realE);
-                }
-                else if (fGammaResolution == 0)
-                {
-                    (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetEnergy(realE);
-                    (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetNf(realNf);
-                    (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetNs(realNs);
-                    (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->SetToTEnergy(realE);
-                }
+                // As in the experimental data: the saturated signals are NaN and the energy is given by the ToT
+                const bool isGammaSaturated = tempE >= fGammaSaturation && fGammaSaturation > 0;
+                auto* cal = dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i));
+                cal->SetEnergy(isGammaSaturated ? NAN : realE);
+                cal->SetNf(isGammaSaturated ? NAN : realNf);
+                cal->SetNs(isGammaSaturated ? NAN : realNs);
+                cal->SetToTEnergy(isGammaSaturated ? ToTSmearing(tempE) : realE);
             }
             // Proton branch
-            if (fProtonResolution > 0)
-            {
-                fResolution = fProtonResolution;
-                realE = ExpResSmearing(tempE);
-            }
+            realE = tempE;
+            realNf = tempNf;
+            realNs = tempNs;
+            ReadingSmearing(fProtonResolution * sqrt(protonRefEnergy), realE, realNf, realNs);
             auto time = (dynamic_cast<R3BCalifaCrystalCalData*>(fCalifaCryCalDataCA->At(i)))->GetTime();
 
+            const bool isSaturated = realE >= fProtonSaturation && fProtonSaturation > 0;
             AddCrystalCal(tempCryID + fNumCrystals,
-                          ((realE >= fProtonSaturation && fProtonSaturation > 0) ? fProtonSaturation : realE),
-                          realNf,
-                          realNs,
-                          time);
+                          isSaturated ? NAN : realE,
+                          isSaturated ? NAN : realNf,
+                          isSaturated ? NAN : realNs,
+                          time,
+                          isSaturated ? ToTSmearing(tempE) : realE);
 
             if (tempCryID <= barrelCrystals)
             {
@@ -533,7 +490,13 @@ void R3BCalifaDigitizer::SetExpGammaEnergyRes(double crysRes)
 void R3BCalifaDigitizer::SetExpProtonEnergyRes(double crysRes)
 {
     fProtonResolution = crysRes;
-    R3BLOG(info, "To " << fProtonResolution << "% for protons");
+    R3BLOG(info, "To " << fProtonResolution << "% @ 100 MeV for protons");
+}
+
+void R3BCalifaDigitizer::SetExpToTEnergyRes(double totRes)
+{
+    fToTResolution = totRes;
+    R3BLOG(info, "To " << fToTResolution << "% for the energy from the ToT");
 }
 
 void R3BCalifaDigitizer::SetComponentRes(double componentRes)
@@ -584,6 +547,23 @@ double R3BCalifaDigitizer::ExpResSmearing(double inputEnergy)
     {
         return inputEnergy;
     }
+}
+
+void R3BCalifaDigitizer::ReadingSmearing(double resolution, double& energy, double& Nf, double& Ns)
+{
+    fResolution = resolution;
+    if (fComponentRes > 0 && energy > 0)
+    {
+        const auto factor = ExpResSmearing(energy) / energy;
+        Nf *= factor;
+        Ns *= factor;
+    }
+    energy = ExpResSmearing(energy);
+}
+
+double R3BCalifaDigitizer::ToTSmearing(double inputEnergy)
+{
+    return fToTResolution > 0 ? inputEnergy * (1. + gRandom->Gaus(0., fToTResolution / 235.5)) : inputEnergy;
 }
 
 double R3BCalifaDigitizer::CompSmearing(double inputComponent)
