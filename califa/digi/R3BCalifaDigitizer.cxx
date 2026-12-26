@@ -95,6 +95,12 @@ void R3BCalifaDigitizer::SetParameter()
         // R3BCalifaGeometry returns the total number of crystals in proton and gamma range
         fNumCrystals = R3BCalifaGeometry::Instance()->GetNbCrystals() / 2;
         R3BLOG(info, "Max number of crystals: " << fNumCrystals);
+
+        if (!fIsRangeSelected)
+        {
+            fFullProtonRange = R3BCalifaGeometry::Instance()->IsBarrelInProtonRange();
+        }
+        R3BLOG(info, "Barrel in " << (fFullProtonRange ? "proton" : "gamma") << " range");
     }
 }
 

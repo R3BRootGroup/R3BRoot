@@ -28,8 +28,9 @@
 #include <TObjArray.h>
 #include <TRandom.h>
 #include <TVector3.h>
+#include <algorithm>
 #include <cmath>
-#include <list>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -61,10 +62,6 @@ void R3BCalifaCrystalCal2Cluster::SetRoundWindow(Double_t window)
     fRoundWindow = window;
 };
 
-bool compareByEnergy(R3BCalifaCrystalCalData* a, R3BCalifaCrystalCalData* b) { return a->GetEnergy() > b->GetEnergy(); }
-
-bool isInside(vector<uint16_t>& vec, Int_t cryId) { return find(vec.begin(), vec.end(), cryId) != vec.end(); }
-
 bool R3BCalifaCrystalCal2Cluster::InsideClusterWindow(TVector3 mother, TVector3 crystal)
 {
 
@@ -72,70 +69,18 @@ bool R3BCalifaCrystalCal2Cluster::InsideClusterWindow(TVector3 mother, TVector3 
         return mother.Angle(crystal) <= fRoundWindow;
 
     if (fWindowAlg == "Rectangular")
-        return (abs(mother.Theta() - crystal.Theta()) < fThetaLimit) && (abs(mother.Phi() - crystal.Phi()) < fPhiLimit);
+        return (abs(mother.Theta() - crystal.Theta()) < fThetaLimit) && (abs(mother.DeltaPhi(crystal)) < fPhiLimit);
 
     else
         return 0;
 }
 
-void RemoveUsedCrystals(vector<uint16_t>& used,
-                        vector<R3BCalifaCrystalCalData*>& all,
-                        vector<R3BCalifaCrystalCalData*>& proton,
-                        vector<R3BCalifaCrystalCalData*>& gamma,
-                        vector<R3BCalifaCrystalCalData*>& saturated)
+void addCrystal2Cluster(califa_candidate& cluster, const R3BCalifaCrystalCalData* crystalCal)
 {
-
-    for (auto p = 0; p < used.size(); p++)
-    {
-        for (auto s = 0; s < all.size(); s++)
-
-            if (all.at(s)->GetCrystalId() == used.at(p))
-                all.erase(all.begin() + s);
-    }
-
-    for (auto p = 0; p < used.size(); p++)
-    {
-        for (auto s = 0; s < gamma.size(); s++)
-
-            if (gamma.at(s)->GetCrystalId() == used.at(p))
-                gamma.erase(gamma.begin() + s);
-    }
-
-    for (auto p = 0; p < used.size(); p++)
-    {
-        for (auto s = 0; s < proton.size(); s++)
-
-            if (proton.at(s)->GetCrystalId() == used.at(p))
-                proton.erase(proton.begin() + s);
-    }
-
-    for (auto p = 0; p < used.size(); p++)
-    {
-        for (auto s = 0; s < saturated.size(); s++)
-
-            if (saturated.at(s)->GetCrystalId() == used.at(p))
-                saturated.erase(saturated.begin() + s);
-    }
-}
-
-void addCrystal2Cluster(struct califa_candidate* cluster,
-                        R3BCalifaCrystalCalData* crystalCal,
-                        string range,
-                        vector<uint16_t>* usedCrystals,
-                        uint16_t totalCrystals)
-{
-    cluster->energy += crystalCal->GetEnergy();
-    cluster->ns += crystalCal->GetNs();
-    cluster->nf += crystalCal->GetNf();
-    cluster->crystalList.push_back(crystalCal->GetCrystalId());
-
-    usedCrystals->push_back(crystalCal->GetCrystalId());
-
-    if (range == "gamma")
-        usedCrystals->push_back(crystalCal->GetCrystalId() + totalCrystals);
-
-    if (range == "proton")
-        usedCrystals->push_back(crystalCal->GetCrystalId() - totalCrystals);
+    cluster.energy += crystalCal->GetEnergy();
+    cluster.ns += crystalCal->GetNs();
+    cluster.nf += crystalCal->GetNf();
+    cluster.crystalList.push_back(crystalCal->GetCrystalId());
 }
 
 R3BCalifaCrystalCal2Cluster::R3BCalifaCrystalCal2Cluster()
@@ -213,24 +158,26 @@ InitStatus R3BCalifaCrystalCal2Cluster::Init()
     // Load parameters
     SetParameter();
 
-    if (R3BCalifaGeometry::Instance()->IsSimulation() == true)
-    {
-        fTotalCrystals = R3BCalifaGeometry::Instance()->GetNbCrystals() / 2;
-        R3BCalifaGeometry::Instance()->SetReferencePoint(fTargetPos);
-        R3BLOG(info, "Working on a simulation framework");
-        R3BLOG(info, "Position correction: ");
-        fTargetPos.Print();
-    }
-    else
+    fSimGeometry = R3BCalifaGeometry::Instance()->IsSimulation();
+    if (!fSimGeometry)
     {
         R3BCalifaGeometry::Instance()->Init(fGeometryVersion);
-        fTotalCrystals = R3BCalifaGeometry::Instance()->GetNbCrystals() / 2;
-        auto posCor = fTargetPos - fCalifaPos;
-        R3BCalifaGeometry::Instance()->SetReferencePoint(posCor);
-        R3BLOG(info, "Working on an analysis framework");
-        R3BLOG(info, "Position correction: ");
-        posCor.Print();
     }
+    fTotalCrystals = R3BCalifaGeometry::Instance()->GetNbCrystals() / 2;
+    R3BLOG(info, "Working on " << (fSimGeometry ? "a simulation" : "an analysis") << " framework");
+    R3BLOG_IF(info,
+              !fSimulation && !fSimGeometry,
+              "Barrel in " << (R3BCalifaGeometry::Instance()->IsBarrelInProtonRange() ? "proton" : "gamma")
+                           << " range for the geometry version " << R3BCalifaGeometry::Instance()->GetGeoVersion());
+    SetReferencePoint();
+
+    // Default value: 31 MeV, in [MeV] for simulation data and in [keV] for experimental data
+    const bool isSimulation = fSimulation || fSimGeometry;
+    if (fProtonClusterThreshold <= 0.)
+    {
+        fProtonClusterThreshold = isSimulation ? 31. : 31000.;
+    }
+    R3BLOG(info, "Threshold for proton clusters: " << fProtonClusterThreshold << (isSimulation ? " MeV" : " keV"));
 
     if (fRand)
     {
@@ -250,7 +197,83 @@ InitStatus R3BCalifaCrystalCal2Cluster::ReInit()
 {
     SetParContainers();
     SetParameter();
+    SetReferencePoint();
     return kSUCCESS;
+}
+
+void R3BCalifaCrystalCal2Cluster::SetReferencePoint()
+{
+    // In the simulation the position of CALIFA is already included in the geometry
+    const auto posCor = fSimGeometry ? fTargetPos : fTargetPos - fCalifaPos;
+    R3BCalifaGeometry::Instance()->SetReferencePoint(posCor);
+    R3BLOG(info, "Position correction: X = " << posCor.X() << " Y = " << posCor.Y() << " Z = " << posCor.Z());
+}
+
+std::vector<R3BCalifaCrystalCal2Cluster::SelectedReading> R3BCalifaCrystalCal2Cluster::SelectReadings() const
+{
+    // The preamplifiers of iPhos and CEPA have two outputs with different gain, so these crystals can have two
+    // readings in the same event: gamma range (id) and proton range (id + fTotalCrystals).
+    // The crystals of the barrel have only one, in the range selected for the experiment.
+    struct Readings
+    {
+        R3BCalifaCrystalCalData* gamma = nullptr;
+        R3BCalifaCrystalCalData* proton = nullptr;
+    };
+    std::map<int, Readings> crystals;
+
+    const auto nHits = fCrystalCalData->GetEntriesFast();
+    for (auto i = 0; i < nHits; i++)
+    {
+        auto* hit = dynamic_cast<R3BCalifaCrystalCalData*>(fCrystalCalData->At(i));
+        const int id = hit->GetCrystalId();
+        const bool isProtonRange = id > fTotalCrystals;
+        auto& crystal = crystals[isProtonRange ? id - fTotalCrystals : id];
+        auto& reading = isProtonRange ? crystal.proton : crystal.gamma;
+        if (!reading || hit->GetEnergy() > reading->GetEnergy())
+        {
+            reading = hit;
+        }
+    }
+
+    // In the experimental data the ids of the barrel are the same for both ranges, so it depends on the campaign. In
+    // the simulation the barrel in proton range has the ids of the proton range
+    const bool isBarrelInProtonRange =
+        !fSimulation && !fSimGeometry && R3BCalifaGeometry::Instance()->IsBarrelInProtonRange();
+
+    std::vector<SelectedReading> selected;
+    for (const auto& [id, crystal] : crystals)
+    {
+        auto* hit = crystal.gamma ? crystal.gamma : crystal.proton;
+
+        // Crystals with two readings: the gamma range is used if it is not saturated, since it has better resolution,
+        // and the proton range otherwise. GetCalEnergy() is NaN for saturated signals, while GetEnergy() gives then the
+        // energy from the ToT, which is zero in the proton range if the ToT is not calibrated. So, if both ranges are
+        // saturated, the ToT of the proton range is used if it is calibrated and if not the one of the gamma range
+        if (crystal.gamma && crystal.proton && !(crystal.gamma->GetCalEnergy() > 0.) &&
+            crystal.proton->GetEnergy() > 0.)
+        {
+            hit = crystal.proton;
+        }
+
+        // Complete saturation: the proton range is saturated, or there is no other way to know the energy. A crystal of
+        // the barrel saturated in gamma range is not included if it has ToT, since that is the way to measure the
+        // energy of the protons there
+        const bool isProtonSaturated = crystal.proton
+                                           ? std::isnan(crystal.proton->GetCalEnergy())
+                                           : isBarrelInProtonRange && id <= R3BCalifaGeometry::GetNbBarrelCrystals();
+        const bool isSaturated = std::isnan(hit->GetCalEnergy()) && (isProtonSaturated || !(hit->GetEnergy() > 0.));
+        if (isSaturated || hit->GetEnergy() >= fCrystalThreshold)
+        {
+            selected.push_back({ hit, isSaturated });
+        }
+    }
+
+    // The saturated crystals without energy from the ToT are the last ones
+    std::stable_sort(selected.begin(),
+                     selected.end(),
+                     [](const SelectedReading& a, const SelectedReading& b)
+                     { return a.hit->GetEnergy() > b.hit->GetEnergy(); });
+    return selected;
 }
 
 void R3BCalifaCrystalCal2Cluster::Exec(Option_t* /*opt*/)
@@ -264,290 +287,71 @@ void R3BCalifaCrystalCal2Cluster::Exec(Option_t* /*opt*/)
 
     R3BLOG(debug1, "Crystal hits at start:" << numCrystalHits);
 
-    vector<R3BCalifaCrystalCalData*> allCrystalVec;
-    vector<R3BCalifaCrystalCalData*> protonCandidatesVec;
-    vector<R3BCalifaCrystalCalData*> gammaCandidatesVec;
-    vector<R3BCalifaCrystalCalData*> saturatedCandidatesVec;
+    // One reading per crystal, sorted by energy
+    const auto crystals = SelectReadings();
+    std::vector<bool> isUsed(crystals.size(), false);
 
-    vector<uint16_t> usedCrystals;
-
-    double cryEnergy = 0.;
-    int cryId = 0;
-
-    for (auto i = 0; i < numCrystalHits; i++)
+    for (size_t i = 0; i < crystals.size(); i++)
     {
-        cryId = dynamic_cast<R3BCalifaCrystalCalData*>(fCrystalCalData->At(i))->GetCrystalId();
-        cryEnergy = dynamic_cast<R3BCalifaCrystalCalData*>(fCrystalCalData->At(i))->GetEnergy();
+        if (isUsed[i])
+            continue;
 
-        if (cryEnergy >= fCrystalThreshold)
-        {
-            allCrystalVec.push_back(dynamic_cast<R3BCalifaCrystalCalData*>(fCrystalCalData->At(i)));
+        // The crystal with the highest energy that is still free defines the type, the time and the angles
+        const auto* mother = crystals[i].hit;
+        const bool isProton = mother->GetEnergy() >= fProtonClusterThreshold;
+        bool isSaturated = crystals[i].isSaturated;
+        if (!isSaturated && !isProton && !(mother->GetEnergy() >= fGammaClusterThreshold))
+            continue;
 
-            /* -------- Real data ------- */
-            if (!fSimulation)
-            {
-                if (cryEnergy >= fGammaClusterThreshold && !std::isnan(cryEnergy))
-                    gammaCandidatesVec.push_back(dynamic_cast<R3BCalifaCrystalCalData*>(fCrystalCalData->At(i)));
+        const int motherId = mother->GetCrystalId();
+        const TVector3 mother_angles = R3BCalifaGeometry::Instance()->GetAngles(motherId);
 
-                if (cryId > fTotalCrystals && cryEnergy >= fProtonClusterThreshold)
-                    protonCandidatesVec.push_back(dynamic_cast<R3BCalifaCrystalCalData*>(fCrystalCalData->At(i)));
-
-                if (cryId <= fTotalCrystals && std::isnan(cryEnergy))
-                    saturatedCandidatesVec.push_back(dynamic_cast<R3BCalifaCrystalCalData*>(fCrystalCalData->At(i)));
-            }
-
-            /* -------- Simulation data ------- */
-            else
-            {
-                if (cryEnergy >= fGammaClusterThreshold && cryEnergy < fProtonClusterThreshold)
-                    gammaCandidatesVec.push_back(dynamic_cast<R3BCalifaCrystalCalData*>(fCrystalCalData->At(i)));
-
-                if (cryEnergy >= fProtonClusterThreshold)
-                    protonCandidatesVec.push_back(dynamic_cast<R3BCalifaCrystalCalData*>(fCrystalCalData->At(i)));
-            }
-        }
-    }
-
-    /* ----- Remove duplicate entries in gamma clusters ----- */
-    for (auto k = 0; k < gammaCandidatesVec.size(); k++)
-    {
-        for (auto s = 0; s < gammaCandidatesVec.size(); s++)
-        {
-            if (gammaCandidatesVec.at(k)->GetCrystalId() == (gammaCandidatesVec.at(s)->GetCrystalId() - fTotalCrystals))
-                gammaCandidatesVec.erase(gammaCandidatesVec.begin() + s);
-        }
-    }
-
-    // Sort all vectors by energy
-    std::sort(gammaCandidatesVec.begin(), gammaCandidatesVec.end(), compareByEnergy);
-    std::sort(protonCandidatesVec.begin(), protonCandidatesVec.end(), compareByEnergy);
-    std::sort(allCrystalVec.begin(), allCrystalVec.end(), compareByEnergy);
-
-    TVector3 mother_angles, angles;
-    Double_t fRandTheta = 0., fRandPhi = 0.;
-
-    while (protonCandidatesVec.size())
-    {
-        auto motherId = protonCandidatesVec.at(0)->GetCrystalId();
-
-        califa_candidate cluster = { motherId, vector<uint16_t>(), 0.0, 0.0, 0.0, 0.0, 0.0 };
-
-        if (motherId <= fTotalCrystals)
-        {
-            mother_angles = R3BCalifaGeometry::Instance()->GetAngles(motherId);
-        }
-        else
-        {
-            mother_angles = R3BCalifaGeometry::Instance()->GetAngles(motherId - fTotalCrystals);
-        }
+        califa_candidate cluster = { motherId, vector<uint16_t>(), 0.0, 0.0, 0.0, 0.0, 0.0, mother->GetTime() };
+        cluster.theta = mother_angles.Theta();
+        cluster.phi = mother_angles.Phi();
 
         if (fRand)
         {
-            if (motherId > fTotalCrystals)
-                fAngularDistributions[protonCandidatesVec.at(0)->GetCrystalId() - 1 - fTotalCrystals]->GetRandom2(
-                    fRandPhi, fRandTheta);
-
-            else
-                fAngularDistributions[protonCandidatesVec.at(0)->GetCrystalId() - 1]->GetRandom2(fRandPhi, fRandTheta);
-
-            cluster.theta = TMath::DegToRad() * fRandTheta;
-            cluster.phi = TMath::DegToRad() * fRandPhi;
+            auto* distribution = fAngularDistributions[(motherId - 1) % fTotalCrystals];
+            if (distribution)
+            {
+                Double_t randTheta = 0., randPhi = 0.;
+                distribution->GetRandom2(randPhi, randTheta);
+                cluster.theta = TMath::DegToRad() * randTheta;
+                cluster.phi = TMath::DegToRad() * randPhi;
+            }
         }
 
-        else
+        addCrystal2Cluster(cluster, mother);
+        isUsed[i] = true;
+
+        for (size_t j = i + 1; j < crystals.size(); j++)
         {
-            cluster.theta = mother_angles.Theta();
-            cluster.phi = mother_angles.Phi();
-        }
+            // The saturated crystals without energy from the ToT have their own cluster
+            const auto* hit = crystals[j].hit;
+            if (isUsed[j] || (crystals[j].isSaturated && !(hit->GetEnergy() > 0.)))
+                continue;
 
-        cluster.time = protonCandidatesVec.at(0)->GetTime();
-
-        addCrystal2Cluster(&cluster, protonCandidatesVec.at(0), "proton", &usedCrystals, fTotalCrystals);
-
-        for (auto j = 0; j < allCrystalVec.size(); j++)
-        {
-            auto thisCryId = allCrystalVec.at(j)->GetCrystalId();
-            auto thisEnergy = allCrystalVec.at(j)->GetEnergy();
-
-            if (thisCryId > fTotalCrystals && !isInside(usedCrystals, thisCryId) && !fSimulation)
+            const auto& angles = R3BCalifaGeometry::Instance()->GetAngles(hit->GetCrystalId());
+            if (InsideClusterWindow(mother_angles, angles))
             {
-
-                angles = R3BCalifaGeometry::Instance()->GetAngles(thisCryId - fTotalCrystals);
-
-                if (InsideClusterWindow(mother_angles, angles))
-                    addCrystal2Cluster(&cluster, allCrystalVec.at(j), "proton", &usedCrystals, fTotalCrystals);
-            }
-
-            if (thisCryId <= fTotalCrystals && !isInside(usedCrystals, thisCryId) && !std::isnan(thisEnergy) &&
-                !fSimulation)
-            {
-                angles = R3BCalifaGeometry::Instance()->GetAngles(thisCryId);
-
-                if (InsideClusterWindow(mother_angles, angles))
-                    addCrystal2Cluster(&cluster, allCrystalVec.at(j), "gamma", &usedCrystals, fTotalCrystals);
-            }
-
-            /* ------- Simulation ------- */
-            if (!isInside(usedCrystals, thisCryId) && fSimulation)
-            {
-                angles = R3BCalifaGeometry::Instance()->GetAngles(thisCryId);
-
-                // add to gamma or proton cluster depending on crystal id
-
-                if (InsideClusterWindow(mother_angles, angles) && thisCryId <= fTotalCrystals)
-                    addCrystal2Cluster(&cluster, allCrystalVec.at(j), "gamma", &usedCrystals, fTotalCrystals);
-
-                if (InsideClusterWindow(mother_angles, angles) && thisCryId > fTotalCrystals)
-                    addCrystal2Cluster(&cluster, allCrystalVec.at(j), "proton", &usedCrystals, fTotalCrystals);
+                addCrystal2Cluster(cluster, hit);
+                isUsed[j] = true;
+                isSaturated = isSaturated || crystals[j].isSaturated;
             }
         }
 
-        AddCluster(
-            cluster.crystalList, cluster.energy, cluster.nf, cluster.ns, cluster.theta, cluster.phi, cluster.time, 0);
-
-        RemoveUsedCrystals(
-            usedCrystals, allCrystalVec, protonCandidatesVec, gammaCandidatesVec, saturatedCandidatesVec);
+        // Type of cluster: 0 proton, 1 gamma, 2 saturation
+        const uint8_t clusterType = isSaturated ? 2 : (isProton ? 0 : 1);
+        AddCluster(cluster.crystalList,
+                   cluster.energy,
+                   cluster.nf,
+                   cluster.ns,
+                   cluster.theta,
+                   cluster.phi,
+                   cluster.time,
+                   clusterType);
     }
-
-    /*------ Gamma Clusters ------- */
-    while (gammaCandidatesVec.size())
-    {
-        auto motherId = gammaCandidatesVec.at(0)->GetCrystalId();
-
-        califa_candidate cluster = { motherId, vector<uint16_t>(), 0.0, 0.0, 0.0, 0.0, 0.0 };
-
-        if (motherId <= fTotalCrystals)
-        {
-            mother_angles = R3BCalifaGeometry::Instance()->GetAngles(motherId);
-        }
-        else
-        {
-            mother_angles = R3BCalifaGeometry::Instance()->GetAngles(motherId - fTotalCrystals);
-        }
-        if (fRand)
-        {
-            if (motherId > fTotalCrystals)
-            {
-                fAngularDistributions[gammaCandidatesVec.at(0)->GetCrystalId() - 1 - fTotalCrystals]->GetRandom2(
-                    fRandPhi, fRandTheta);
-            }
-            else
-            {
-                fAngularDistributions[gammaCandidatesVec.at(0)->GetCrystalId() - 1]->GetRandom2(fRandPhi, fRandTheta);
-            }
-            cluster.theta = TMath::DegToRad() * fRandTheta;
-            cluster.phi = TMath::DegToRad() * fRandPhi;
-        }
-        else
-        {
-            cluster.theta = mother_angles.Theta();
-            cluster.phi = mother_angles.Phi();
-        }
-
-        cluster.time = gammaCandidatesVec.at(0)->GetTime();
-
-        addCrystal2Cluster(&cluster, gammaCandidatesVec.at(0), "gamma", &usedCrystals, fTotalCrystals);
-
-        for (auto j = 0; j < allCrystalVec.size(); j++)
-        {
-            auto thisCryId = allCrystalVec.at(j)->GetCrystalId();
-
-            if (thisCryId <= fTotalCrystals && !isInside(usedCrystals, thisCryId) && !fSimulation)
-            {
-                angles = R3BCalifaGeometry::Instance()->GetAngles(thisCryId);
-
-                if (InsideClusterWindow(mother_angles, angles))
-                    addCrystal2Cluster(&cluster, allCrystalVec.at(j), "gamma", &usedCrystals, fTotalCrystals);
-            }
-        }
-
-        for (auto j = 0; j < allCrystalVec.size(); j++)
-        {
-            auto thisCryId = allCrystalVec.at(j)->GetCrystalId();
-
-            if (thisCryId > fTotalCrystals && !isInside(usedCrystals, thisCryId) && !fSimulation)
-            {
-                angles = R3BCalifaGeometry::Instance()->GetAngles(thisCryId - fTotalCrystals);
-
-                if (InsideClusterWindow(mother_angles, angles))
-                    addCrystal2Cluster(&cluster, allCrystalVec.at(j), "proton", &usedCrystals, fTotalCrystals);
-            }
-        }
-
-        for (auto j = 0; j < allCrystalVec.size(); j++)
-        {
-            auto thisCryId = allCrystalVec.at(j)->GetCrystalId();
-
-            if (!isInside(usedCrystals, thisCryId) && fSimulation)
-            {
-
-                angles = R3BCalifaGeometry::Instance()->GetAngles(thisCryId);
-
-                if (InsideClusterWindow(mother_angles, angles))
-                    addCrystal2Cluster(&cluster, allCrystalVec.at(j), "gamma", &usedCrystals, fTotalCrystals);
-            }
-        }
-
-        AddCluster(
-            cluster.crystalList, cluster.energy, cluster.nf, cluster.ns, cluster.theta, cluster.phi, cluster.time, 1);
-
-        RemoveUsedCrystals(
-            usedCrystals, allCrystalVec, protonCandidatesVec, gammaCandidatesVec, saturatedCandidatesVec);
-    }
-
-    /* ----------- Saturation Clusters ----------- */
-    while (saturatedCandidatesVec.size())
-    {
-        auto motherId = saturatedCandidatesVec.at(0)->GetCrystalId();
-
-        califa_candidate cluster = { motherId, vector<uint16_t>(), 0.0, 0.0, 0.0, 0.0, 0.0 };
-
-        mother_angles = R3BCalifaGeometry::Instance()->GetAngles(motherId);
-
-        if (fRand)
-        {
-            fAngularDistributions[saturatedCandidatesVec.at(0)->GetCrystalId() - 1]->GetRandom2(fRandPhi, fRandTheta);
-            cluster.theta = TMath::DegToRad() * fRandTheta;
-            cluster.phi = TMath::DegToRad() * fRandPhi;
-        }
-        else
-        {
-            cluster.theta = mother_angles.Theta();
-            cluster.phi = mother_angles.Phi();
-        }
-        cluster.time = saturatedCandidatesVec.at(0)->GetTime();
-
-        addCrystal2Cluster(&cluster, saturatedCandidatesVec.at(0), "gamma", &usedCrystals, fTotalCrystals);
-
-        for (auto j = 0; j < allCrystalVec.size(); j++)
-        {
-            auto thisCryId = allCrystalVec.at(j)->GetCrystalId();
-
-            if (thisCryId > fTotalCrystals && !isInside(usedCrystals, thisCryId))
-            {
-                angles = R3BCalifaGeometry::Instance()->GetAngles(thisCryId - fTotalCrystals);
-
-                if (InsideClusterWindow(mother_angles, angles))
-                    addCrystal2Cluster(&cluster, allCrystalVec.at(j), "proton", &usedCrystals, fTotalCrystals);
-            }
-
-            if (thisCryId <= fTotalCrystals && !isInside(usedCrystals, thisCryId))
-            {
-                angles = R3BCalifaGeometry::Instance()->GetAngles(thisCryId);
-
-                if (InsideClusterWindow(mother_angles, angles))
-                    addCrystal2Cluster(&cluster, allCrystalVec.at(j), "gamma", &usedCrystals, fTotalCrystals);
-            }
-        }
-
-        AddCluster(
-            cluster.crystalList, cluster.energy, cluster.nf, cluster.ns, cluster.theta, cluster.phi, cluster.time, 2);
-
-        RemoveUsedCrystals(
-            usedCrystals, allCrystalVec, protonCandidatesVec, gammaCandidatesVec, saturatedCandidatesVec);
-    }
-
-    return;
 }
 
 void R3BCalifaCrystalCal2Cluster::Reset()

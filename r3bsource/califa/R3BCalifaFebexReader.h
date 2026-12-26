@@ -94,6 +94,7 @@ class R3BCalifaFebexReader : public R3BReader
     // Output array
     TClonesArray* fArray;
     TClonesArray* fArraytrig;
+    TClonesArray* fArrayAms = nullptr; // Only for the Julich data
 
     std::variant<EXT_STR_h101_CALIFA202103_onion*,
                  EXT_STR_h101_CALIFA202205_onion*,

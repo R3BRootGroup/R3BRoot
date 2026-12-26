@@ -77,9 +77,15 @@ class R3BCalifaDigitizer : public FairTask
 
     /** Public method SetFullProtonRange
      **
-     ** Set up full CALIFA in proton range
+     ** Set up full CALIFA in proton range, or the barrel in gamma range with false.
+     ** By default, the barrel is in the range used in the experiments of the selected
+     ** geometry version, see R3BCalifaGeometry::IsBarrelInProtonRange()
      **/
-    void SetFullProtonRange() { fFullProtonRange = true; }
+    void SetFullProtonRange(bool isProtonRange = true)
+    {
+        fFullProtonRange = isProtonRange;
+        fIsRangeSelected = true;
+    }
 
     /** Public method SetComponentRes
      **
@@ -123,13 +129,14 @@ class R3BCalifaDigitizer : public FairTask
     double fResolution = 0.;         // Experimental resolution
     double fGammaResolution = 5.5;   // Experimental resolution @ 1 MeV
     double fProtonResolution = 1.;   // Experimental resolution for protons @ 100 MeV
-    double fToTResolution = 12.;     // Experimental resolution for the energy from the ToT
+    double fToTResolution = 1.;      // Experimental resolution for the energy from the ToT
     double fComponentRes = 0.;       // Experimental resolution for Nf and Ns
     double fThreshold = 0.;          // Minimum energy requested to create a Cal
     double fGammaSaturation = 31.;   // MeV
     double fProtonSaturation = 322.; // MeV
     bool fRealConfig = false;        // Real Configuration in CALIFA
     bool fFullProtonRange = false;   // Full proton range configuration
+    bool fIsRangeSelected = false;   // Range of the barrel selected by the user
     int fGeometryVersion = 0;        // Geometry version, 0 to use the one already loaded or 2024
     int fNumberOfParams = 0;
     int fNumCrystals = 2544; // Real number of crystals, since Feb. 2024

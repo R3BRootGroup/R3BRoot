@@ -45,6 +45,9 @@ bool R3BCalifaGeometry::Init(int version)
     }
     else
     {
+        R3BLOG_IF(warn,
+                  version != fGeometryVersion,
+                  "Version " << fGeometryVersion << " is already loaded, so version " << version << " is not used.");
         return kTRUE;
     }
 
@@ -94,6 +97,7 @@ bool R3BCalifaGeometry::Init(int version)
             geoPath += "califa_v2025.6.geo.root";
             fNumCrystals = 5088;
             fGeometryVersion = version;
+            fBarrelInProtonRange = false;
             break;
 
         default:
@@ -150,14 +154,13 @@ R3BCalifaGeometry::~R3BCalifaGeometry()
 
 const TVector3& R3BCalifaGeometry::GetAngles(int iD)
 {
-    static std::map<int, TVector3> cache;
     Double_t local[3] = { 0, 0, 0 };
     Double_t master[3];
     const static TVector3 invalid(NAN, NAN, NAN);
     std::string nameVolume;
-    if (cache.count(iD))
+    if (fAnglesCache.count(iD))
     {
-        return cache[iD];
+        return fAnglesCache[iD];
     }
 
     // SOLUTION FOR DOUBLE READING CHANNELS
@@ -185,9 +188,9 @@ const TVector3& R3BCalifaGeometry::GetAngles(int iD)
         return invalid;
     }
 
-    cache[iD] = master - fRefPoint;
+    fAnglesCache[iD] = master - fRefPoint;
 
-    return cache[iD];
+    return fAnglesCache[iD];
 }
 
 void R3BCalifaGeometry::GetAngles(int iD, double* polar, double* azimuthal, double* rho)

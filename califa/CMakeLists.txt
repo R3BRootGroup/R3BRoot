@@ -18,8 +18,7 @@ file(
     ./digi/*.cxx
     ./pars/*.cxx
     ./online/*.cxx
-    ./calibration/*.cxx
-    ./ana/*.cxx)
+    ./calibration/*.cxx)
 
 change_file_extension(*.cxx *.h HEADERS "${SRCS}")
 
@@ -39,7 +38,6 @@ add_library_with_dictionary(
     pars
     online
     calibration
-    ana
     DEPENDENCIES
     ROOT::Spectrum
     R3BPassive)

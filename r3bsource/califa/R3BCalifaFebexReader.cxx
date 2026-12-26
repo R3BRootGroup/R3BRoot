@@ -14,6 +14,7 @@
 #include <FairLogger.h>
 #include <FairRootManager.h>
 
+#include "R3BAmsMappedData.h"
 #include "R3BCalifaFebexReader.h"
 #include "R3BCalifaMappedData.h"
 #include "R3BLogger.h"
@@ -54,6 +55,7 @@ R3BCalifaFebexReader::R3BCalifaFebexReader(EXT_STR_h101_CALIFAJULICH_onion* data
     , fOnline(kFALSE)
     , fArray(new TClonesArray("R3BCalifaMappedData"))
     , fArraytrig(new TClonesArray("R3BCalifaMappedData"))
+    , fArrayAms(new TClonesArray("R3BAmsMappedData"))
 {
 }
 
@@ -96,6 +98,8 @@ R3BCalifaFebexReader::~R3BCalifaFebexReader()
         delete fArray;
     if (fArraytrig)
         delete fArraytrig;
+    if (fArrayAms)
+        delete fArrayAms;
 }
 
 Bool_t R3BCalifaFebexReader::Init(ext_data_struct_info* a_struct_info)
@@ -137,6 +141,10 @@ Bool_t R3BCalifaFebexReader::Init(ext_data_struct_info* a_struct_info)
     // Register output array in tree
     FairRootManager::Instance()->Register("CalifaMappedData", "Califa mapped data", fArray, !fOnline);
     FairRootManager::Instance()->Register("CalifaMappedtrigData", "Califa mapped trigger data", fArraytrig, !fOnline);
+    if (fArrayAms)
+    {
+        FairRootManager::Instance()->Register("AmsMappedData", "Si detector", fArrayAms, !fOnline);
+    }
     Reset();
 
     return kTRUE;
@@ -235,8 +243,18 @@ void R3BCalifaFebexReader::ReadJulich()
 
         int16_t tot = fDataJulich->CALIFA_TOTv[crystal];
 
-        new ((*fArray)[fArray->GetEntriesFast()])
-            R3BCalifaMappedData(channelNumber, energy, nf, ns, febextime, wrts, ov, pu, dc, tot);
+        R3BLOG_IF(fatal, channelNumber < 1 || channelNumber > 80, "Invalid channel number " << channelNumber);
+
+        // Channels 1-16 are the CsI crystals and 17-80 are the strips of the Si detector
+        if (channelNumber < 17)
+        {
+            new ((*fArray)[fArray->GetEntriesFast()])
+                R3BCalifaMappedData(channelNumber, energy, nf, ns, febextime, wrts, ov, pu, dc, tot);
+        }
+        else
+        {
+            new ((*fArrayAms)[fArrayAms->GetEntriesFast()]) R3BAmsMappedData(1, channelNumber - 16, energy);
+        }
     }
 }
 
@@ -245,6 +263,10 @@ void R3BCalifaFebexReader::Reset()
     // Reset the output array
     fArray->Clear();
     fArraytrig->Clear();
+    if (fArrayAms)
+    {
+        fArrayAms->Clear();
+    }
 }
 
 ClassImp(R3BCalifaFebexReader)
