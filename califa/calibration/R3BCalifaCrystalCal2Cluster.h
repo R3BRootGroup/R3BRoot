@@ -17,12 +17,14 @@
 #include <Rtypes.h>
 #include <TH2F.h>
 #include <TVector3.h>
+#include <vector>
 
 #include "R3BCalifaClusterData.h"
 #include "R3BCalifaGeometry.h"
 
 class TClonesArray;
 class R3BTGeoPar;
+class R3BCalifaCrystalCalData;
 class R3BCalifaMappingPar;
 
 class R3BCalifaCrystalCal2Cluster : public FairTask
@@ -82,6 +84,19 @@ class R3BCalifaCrystalCal2Cluster : public FairTask
   private:
     void SetParameter();
 
+    // Set the position of the target with respect to CALIFA
+    void SetReferencePoint();
+
+    // Reading used for one crystal
+    struct SelectedReading
+    {
+        R3BCalifaCrystalCalData* hit;
+        bool isSaturated; // Complete saturation, the energy comes from the ToT or it is unknown
+    };
+
+    // Select one reading per crystal, sorted by energy
+    [[nodiscard]] std::vector<SelectedReading> SelectReadings() const;
+
     TClonesArray* fCrystalCalData = nullptr;
     TClonesArray* fCalifaClusterData = nullptr;
 
@@ -97,18 +112,18 @@ class R3BCalifaCrystalCal2Cluster : public FairTask
 
     // Note: threshold values are in [MeV] for simulation data and in [keV] for experimental data
     Double_t fCrystalThreshold = 0.; // Minimum energy requested in a crystal to be included in a cluster
-    Double_t fProtonClusterThreshold =
-        31.;                              // Minimum energy in a crystal to be considered as a proton cluster candidate
+    // Minimum energy in a crystal to be considered as a proton cluster candidate (default: 31 MeV, set in Init)
+    Double_t fProtonClusterThreshold = 0.;
     Double_t fGammaClusterThreshold = 0.; // Minimum energy in a crystal to be considered as a gamma cluster candidate
-    // Double_t fProtonThreshold;            // Defines the cut energy between proton and gamma readout
 
     Double_t fRoundWindow = 0.25; // Cluster window [rad]
     bool fSimulation = false;     // Simulation flag
+    bool fSimGeometry = false;    // The geometry was already loaded by the simulation
 
     bool fRand = false; // Flag to set randomization procedure
     TString fRandFile;  // File with angular coverages for each crystal
     TFile* fHistoFile = NULL;
-    TH2F** fAngularDistributions;
+    TH2F** fAngularDistributions = nullptr;
     TString fWindowAlg = "Round";
     Float_t fThetaLimit;
     Float_t fPhiLimit;
@@ -125,5 +140,5 @@ class R3BCalifaCrystalCal2Cluster : public FairTask
                                      uint8_t clusterType);
 
   public:
-    ClassDefOverride(R3BCalifaCrystalCal2Cluster, 3);
+    ClassDefOverride(R3BCalifaCrystalCal2Cluster, 4);
 };

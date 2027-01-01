@@ -11,10 +11,9 @@ existing data. Tasks will be written in double curly braces here.
 
 Tasks are:
 
-- ./sim/R3BCalifaDigitizer.h
+- ./digi/R3BCalifaDigitizer.h
 - ./calibration/R3BCalifaMapped2CrystalCal.h
 - ./calibration/R3BCalifaCrystalCal2Cluster.h
-- ./calibration/R3BCalifaCrystalCal2CrystalCalPID.h
 
 ### Parameter containers
 
@@ -33,15 +32,14 @@ These files generally hold channel-specific data used for calibration and the li
 
 ### calibration: optional FairTasks
 - ./calibration/R3BCalifaMapped2CrystalCalPar.h -- generate a new energy calibration file from a source run.
-- ./calibration/R3BCalifaCrystalCal2TotCalPar.h.h -- generate a tot energy calibration file from a source run.
+- ./calibration/R3BCalifaCrystalCal2TotCalPar.h -- generate a tot energy calibration file from a source run.
 
 ### ana: optional FairTasks
 
-- ./ana/R3BCalifaCrystalCalDataAnalysis.h
+- ./ana/
 
 ### other
 
-- ./ROOT_template_hacks.h -- helper class to wrap ROOT stuff in a std c++ way
 - ./CalifaLinkDef.h       -- linking directives for CINT. 
 - ../geometry/califa*.root -- 9 different ROOT-only binary files containing the material and orientation
 of the crystals and holding structure. These are generated during the R3BRoot compilation by the macro:

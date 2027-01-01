@@ -22,22 +22,22 @@
 #pragma link C++ class vector<R3BCalifaCrystalCalData>+;
 
 #pragma link C++ class R3BCalifaContFact;
-#pragma link C++ class R3BCalifaClusterPar+;
 #pragma link C++ class R3BCalifaMappingPar+;
 #pragma link C++ class R3BCalifaCrystalCalPar+;
 #pragma link C++ class R3BCalifaTotCalPar+;
 #pragma link C++ class R3BCalifaCrystalPars4Sim+;
+#pragma link C++ class R3BCalifaClusterPar+;
 
-#pragma link C++ class R3BCalifaGeometry+;
 #pragma link C++ class R3BCalifa+;
+#pragma link C++ class R3BCalifaGeometry+;
 #pragma link C++ class R3BCalifaDigitizer+;
 
-#pragma link C++ class R3BCalifaMapped2CrystalCal+;
 #pragma link C++ class R3BCalifaMapped2CrystalCalPar+;
 #pragma link C++ class R3BCalifaCrystalCal2TotCalPar+;
+
+#pragma link C++ class R3BCalifaMapped2CrystalCal+;
 #pragma link C++ class R3BCalifaCrystalCal2Cluster+;
-#pragma link C++ class R3BCalifaCrystalCalDataAnalysis+;
-#pragma link C++ class R3BCalifaCrystalCal2CrystalCalPID+;
+
 #pragma link C++ class R3BCalifaOnlineSpectra+;
 #pragma link C++ class R3BCalifaJulichOnlineSpectra+;
 #pragma link C++ class R3BCalifaDemoOnlineSpectra+;

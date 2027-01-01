@@ -21,6 +21,7 @@
 #include <TObject.h>
 #include <TVector3.h>
 #include <iostream>
+#include <map>
 #include <sstream>
 
 class TGeoNavigator;
@@ -41,7 +42,11 @@ class R3BCalifaGeometry : public TObject
     bool Init(int fGeo);
 
     // Setter and getter for a CALIFA reference point, by default (0,0,0)
-    void SetReferencePoint(const TVector3 refpoint) { fRefPoint = refpoint; }
+    void SetReferencePoint(const TVector3 refpoint)
+    {
+        fRefPoint = refpoint;
+        fAnglesCache.clear(); // calculated with the previous reference point
+    }
     const TVector3& SetReferencePoint() { return fRefPoint; }
 
     /**
@@ -115,6 +120,15 @@ class R3BCalifaGeometry : public TObject
 
     const int GetGeoVersion() { return fGeometryVersion; }
 
+    // Number of crystals in the barrel, with ids from 1 to 1952
+    static constexpr int GetNbBarrelCrystals() { return 1952; }
+
+    /**
+     * The barrel has only one range, which is selected for each campaign.
+     * @return if the barrel was in proton range in the experiments of this geometry version
+     */
+    [[nodiscard]] bool IsBarrelInProtonRange() const { return fBarrelInProtonRange; }
+
     /**
      * Returns singleton instance of R3BCalifaGeometry for given geometry version.
      * Warning: Switching the geometry version at run time will lead to undefined beheaviour!
@@ -127,9 +141,11 @@ class R3BCalifaGeometry : public TObject
   private:
     int fGeometryVersion = 2024;
     int fNumCrystals = 5088;
+    bool fBarrelInProtonRange = true; // Range of the barrel in the experiments, gamma range only in 2025
     bool fIsSimulation = false;
     bool IsInitialize = false;
     TVector3 fRefPoint;
+    std::map<int, TVector3> fAnglesCache; //!
     TFile* f;
 
   public:
